@@ -2,8 +2,11 @@
 
 The SC-02 is the Votrax name for Silicon Systems' **SSI-263** speech chip. This library is a **reimplementation of what the chip
 does**, not an emulation of any machine around it: write its five registers, watch the A/R line, pull audio. It runs
-on any host with a C99 compiler, and is written for the Raspberry Pi Pico 2 (RP2350: Cortex-M33 with a single-precision FPU). It
-has been cross-compiled for that core but **not yet run on one** (see *What was and wasn't tested*).
+on any host with a C99 compiler, and is written for the Raspberry Pi Pico 2 (RP2350: Cortex-M33 with a single-precision FPU).
+
+> **Not yet tested on a real Pico.** Everything here has been built and tested on a desktop PC, and the Pico 2 example
+> compiles for the RP2350, but none of it has been run on an actual board yet: speed, audio output and timing on the
+> Pico are unverified. See *What was and wasn't tested*.
 
 It is a float, no-malloc port of the chip model in [tgeczy/ssi263-speech](https://github.com/tgeczy/ssi263-speech)
 (MIT, Tamas Geczy). That project's engine, ROM reading and measurements are the substance; see `NOTICE`.
@@ -54,7 +57,7 @@ lib_deps = https://github.com/JesseCake/sc02lib.git
 `examples/pico2_serial_say` is a complete Pico 2 project (Arduino-Pico core): it speaks at boot, then says each line you
 type in the serial monitor, as 22,050 Hz PWM audio on GPIO 1. Wire an amplifier, or for a quick test a small speaker
 through a 100 Ω resistor, between GPIO 1 and GND. Build and flash it with `cd examples/pico2_serial_say && pio run -t upload`.
-It compiles here (21 KB RAM, 116 KB flash) but **has not been run on a board**.
+It compiles (22 KB RAM, 129 KB flash) but **has not been run on a real Pico yet**.
 
 ### With the Pico SDK (CMake)
 
@@ -203,6 +206,12 @@ the move has to happen inside a single vowel (the last word "home?"), its phonem
 is unchanged. It knows nothing of meaning, so it cannot stress the new or contrasting word as a person would. This needs the
 few bytes of `sc02_text_state_t` carried between tokens: `sc02_text_next_ex` (or `sc02_text_to_phonemes`, which keeps its own).
 Plain `sc02_text_next` keeps no state and speaks on one pitch.
+
+**Markup.** `*word*` (or `*several words*`) is emphasised: twice the accent, its stressed vowel one duration step longer, and
+no accents after it to the end of its sentence ("I didn't say *he* took it"). `[ ... ]` passes SC-02 phonemes and `@settings`
+straight through ("Say [V OU T R AE1 K S] please", "[@pitch=70] lower now"; up to 400 characters, an unclosed `[` is ignored).
+With intonation on, use `@pitch` inside, not `@semi`: the next word writes its own. Without a state only the lengthening of a
+single `*word*` works.
 
 **Cost:** about 35 KB of flash on the Cortex-M33 with the default 5,000-word dictionary (21 KB of it the dictionary), no RAM of its own beyond the 4-byte `sc02_text_state_t` you keep.
 I have not timed it on the Pico. The buffer a caller needs is `SC02_TEXT_BUF` (1,024 bytes).

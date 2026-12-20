@@ -3,7 +3,9 @@
    A line is English text ("Hello there.") or, starting with '!', the sequencer's phoneme format
    ("!@pitch=110 HF EH1 L OU").  Audio is 22,050 Hz PWM on GPIO 1 through the Arduino-Pico core's PWMAudio.
    Everything runs in loop(): it feeds the sequencer when there is room in its queue and renders small blocks of audio;
-   PWMAudio's write() blocks while its buffers are full, which is what paces the loop. */
+   PWMAudio's write() blocks while its buffers are full, which is what paces the loop.
+
+   NOT YET TESTED ON A REAL PICO: this compiles for the RP2350 but has not been run on a board. */
 #include <Arduino.h>
 #include <PWMAudio.h>
 

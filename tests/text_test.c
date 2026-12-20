@@ -163,6 +163,24 @@ int main(int argc, char **argv)
               snprintf(num, sizeof num, "%d%d%d%d%d%d%d%d%d.777777777777", a, t, u, a, t, u, a, t, u);
               p = num; n = sc02_text_next_ex(&p, b, sizeof b, &c, &st); if (n < 0) { worst = -1; break; } if (n > worst) worst = n; }
           CHECK(worst > 0 && worst < SC02_TEXT_BUF - 1, "longest number with decimals and intonation: %d chars", worst); }
+        /* markup */
+        { char t[4096]; strcpy(t, say("It is really good.", &c));
+          CHECK(strstr(t, "R.2 I.1") != NULL, "plain: '%s'", t);
+          strcpy(t, say("It is *really* good.", &c));
+          CHECK(strstr(t, "@semi=+4 R.2 I.0") != NULL, "*emphasis*: a bigger accent, a longer stressed vowel: '%s'", t);
+          CHECK(strstr(t, "KV.2 HVC.3 OO.2 @semi=-2") != NULL && strstr(strstr(t, "LF.1"), "@semi=+") == NULL, "nothing raised after it: '%s'", t); }
+        { char t[4096]; strcpy(t, say("Not *this* one. That one.", &c));
+          CHECK(strstr(strstr(t, "PA PA PA PA"), "@semi=+") != NULL, "accents come back in the next sentence: '%s'", t); }
+        CHECK(strstr(say("I said *not now*, later.", &c), "@semi=+5") != NULL, "an emphasised word before a comma rises high: '%s'", say("I said *not now*, later.", &c));
+        CHECK(strstr(say("Say [V OU T R AE1 K S] please.", &c), " V OU T R AE1 K S PA ") != NULL, "[phonemes] pass through");
+        CHECK(!strncmp(say("[@pitch=80 @rate=8] Hello.", &c), "@pitch=80 @rate=8 @semi", 23), "[settings] pass through, no pause: '%s'", say("[@pitch=80 @rate=8] Hello.", &c));
+        CHECK(strstr(say("[@pitch=80] Hi [@pitch=90] hi.", &c), "@pitch=90 @semi=") != NULL, "a pitch is re-sent after a [block]");
+        CHECK(strchr(say("a [unclosed bracket", &c), '[') == NULL, "an unclosed [ is ignored");
+        CHECK(strstr(say("*", &c), "*") == NULL && strstr(say("a * b", &c), "*") == NULL, "a stray * is ignored");
+        { const char *p2 = "*really*"; char b2[256]; sc02_text_next(&p2, b2, sizeof b2, &c);
+          CHECK(strstr(b2, "R.2 I.0") != NULL && !strchr(b2, '@'), "no state: still longer, no pitch: '%s'", b2); }
+        { sc02_text_cfg_t f = c; f.intonation = 0;
+          CHECK(strstr(say("It is *really* good.", &f), "R.2 I.0") != NULL && !strchr(say("It is *really* good.", &f), '@'), "intonation off: still longer"); }
         c.intonation = 36;
         CHECK(strstr(say("Is it?", &c), "@semi=+36") != NULL, "the largest range: '%s'", say("Is it?", &c));
     }
