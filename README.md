@@ -334,10 +334,11 @@ how the chip sounds: regenerate `src/sc02_tables.h` and re-run `tests/run.sh` af
 
 ## Licence
 
-MIT, see `LICENSE`. Some of the contents come from elsewhere, under their own terms, and those notices have to stay with any copy:
+MIT, see `LICENSE`: Copyright (c) 2026 Jesse Stevens, and Tamas Geczy for the chip model. Some of the contents come from elsewhere, under their own terms, and those notices have to stay with any copy:
 
 - the chip model is a port of [tgeczy/ssi263-speech](https://github.com/tgeczy/ssi263-speech) (MIT, Tamas Geczy): `LICENSE` carries its notice;
 - the text layer's dictionary comes from CMUdict (BSD-style, Carnegie Mellon University): `CMUDICT_LICENSE`;
+- the choice of which words go in that dictionary used word frequencies from [wordfreq](https://github.com/rspeer/wordfreq) (Robyn Speer; data CC BY-SA 4.0), at generation time only: see `NOTICE`;
 - the glottal wave in `src/sc02_tables.h` mixes in MAME's 9-value SC-01 wave (BSD-3-Clause, Olivier Galibert): `MAME_LICENSE`;
 - the NRL rules in `tools/nrl_en_us.py` are public domain;
 - `src/sc02_tables.h` also holds the SSI-263's 64-phoneme ROM, read from die photographs. No licence covers that table; see `NOTICE`.
