@@ -25,12 +25,22 @@ static const char *say(const char *text, const sc02_text_cfg_t *c)
     static char out[4096];
     return sc02_text_to_phonemes(text, out, sizeof out, c) < 0 ? "(overflow)" : out;
 }
+/* the value of the last @semi in s ("" if none) */
+static const char *last_semi(const char *s)
+{
+    static char v[8]; const char *p = s, *q = NULL;
+    while ((p = strstr(p, "@semi=")) != NULL) { q = p + 6; p++; }
+    v[0] = 0;
+    if (q) { size_t n = strcspn(q, " "); if (n < sizeof v) { memcpy(v, q, n); v[n] = 0; } }
+    return v;
+}
 static const char *user_votrax(const char *w, void *ctx) { (void)ctx; return strcmp(w, "votrax") == 0 ? "V OU T R AE1 K S" : NULL; }
 
 int main(int argc, char **argv)
 {
     sc02_text_cfg_t c0;
     sc02_text_cfg_init(&c0); c0.word_gap = 0;
+    sc02_text_cfg_t cflat = c0; cflat.intonation = 0;
 
     if (argc > 1) {
         FILE *f = fopen(argv[1], "r"); char line[512]; long n = 0, bad = 0;
@@ -76,7 +86,7 @@ int main(int argc, char **argv)
 
     /* pauses */
     {
-        sc02_text_cfg_t c; sc02_text_cfg_init(&c); c.user_lookup = spy;
+        sc02_text_cfg_t c; sc02_text_cfg_init(&c); c.user_lookup = spy; c.intonation = 0;
         CHECK(!strcmp(say("a,b", &c), "UH PA PA PA UH PA"), "comma: '%s'", say("a,b", &c));
         CHECK(!strcmp(say("a.", &c), "UH PA PA PA PA PA"), "sentence end: '%s'", say("a.", &c));
         CHECK(!strcmp(say(",,", &c), "PA PA PA PA"), "bare commas: '%s'", say(",,", &c));
@@ -86,11 +96,11 @@ int main(int argc, char **argv)
 
     /* user lookup, NULL cfg, case, dark L */
     {
-        sc02_text_cfg_t c; sc02_text_cfg_init(&c); c.word_gap = 0; c.user_lookup = user_votrax;
+        sc02_text_cfg_t c; sc02_text_cfg_init(&c); c.word_gap = 0; c.user_lookup = user_votrax; c.intonation = 0;
         CHECK(!strcmp(say("Votrax", &c), "V OU T R AE1 K S"), "user lookup: '%s'", say("Votrax", &c));
         CHECK(strcmp(say("votrax", &c0), "V OU T R AE1 K S") != 0, "without the hook the rules speak it");
         CHECK(!strcmp(say("hello", NULL), say("HELLO", NULL)), "case independent");
-        CHECK(!strcmp(say("full", &c0), "F.1 OO.1 LF.1"), "dark L: '%s'", say("full", &c0));
+        CHECK(!strcmp(say("full", &cflat), "F.1 OO.1 LF.1"), "dark L: '%s'", say("full", &cflat));
         c.user_lookup = NULL; c.dark_l = 0;
         CHECK(!strcmp(say("full", &c), "F.1 OO.1 L.1"), "dark L off: '%s'", say("full", &c));
     }
@@ -118,6 +128,43 @@ int main(int argc, char **argv)
         { const char *q = "12345678901234567890123456789012345678901234567890"; int tokens = 0; long words = 0;   /* 50 digits */
           while ((n = sc02_text_next(&q, b, sizeof b, NULL)) > 0) { tokens++; for (char *c = b; *c; c++) words += !strncmp(c, "PA", 2) && (c == b || c[-1] == ' '); }
           CHECK(n == 0 && tokens == 5 && words == 50, "a 50-digit run: %d tokens, %ld digit words", tokens, words); }
+    }
+
+    /* intonation */
+    {
+        const char *p; char b[SC02_TEXT_BUF]; int n;
+        sc02_text_cfg_t c; sc02_text_cfg_init(&c);
+        CHECK(c.intonation == 4, "on by default");
+        CHECK(!strncmp(say("Hello there.", &c), "@glide=5 ", 9) && !strstr(say("Hello there.", &c) + 1, "@glide"), "@glide once, first: '%s'", say("Hello there.", &c));
+        CHECK(!strcmp(last_semi(say("I am going home.", &c)), "-2"), "statement ends low: %s", last_semi(say("I am going home.", &c)));
+        CHECK(!strcmp(last_semi(say("I am going home", &c)), "-2"), "end of text ends low");
+        CHECK(!strcmp(last_semi(say("Are you going home?", &c)), "+4"), "yes/no question ends high: %s", last_semi(say("Are you going home?", &c)));
+        CHECK(!strcmp(last_semi(say("Where are you going?", &c)), "-2"), "wh question ends low: %s", last_semi(say("Where are you going?", &c)));
+        CHECK(!strcmp(last_semi(say("Where is it? Is it here?", &c)), "+4"), "the question word is forgotten at the sentence end");
+        CHECK(!strcmp(last_semi(say("Is it here? Where is it?", &c)), "-2"), "and noticed in the next sentence");
+        CHECK(!strcmp(last_semi(say("Stop now!", &c)), "-2"), "! ends low");
+        CHECK(strstr(say("Stop now!", &c), "@semi=+4") != NULL, "! accents higher: '%s'", say("Stop now!", &c));
+        { char t[4096]; strcpy(t, say("Red, green and blue.", &c)); *strstr(t, " PA") = 0;
+          CHECK(!strcmp(last_semi(t), "+3"), "a word before a comma rises: '%s'", t); }
+        CHECK(strchr(say("of the and the", &c) + 9, '@') == NULL || !strcmp(last_semi(say("of the and the", &c)), "-2"), "function words are flat until the last word");
+        CHECK(strstr(say("Hello there.", &c), "OO.3 @semi") == NULL, "sanity");
+        c.intonation = 0;
+        CHECK(strchr(say("Are you going home?", &c), '@') == NULL, "intonation 0: one pitch");
+        c.intonation = 4;
+        p = "Are you going home?"; n = sc02_text_next(&p, b, sizeof b, &c);
+        CHECK(n > 0 && !strchr(b, '@'), "plain sc02_text_next: one pitch");
+        { sc02_text_state_t st = {0}, st2 = {0}; char tiny[8], big[SC02_TEXT_BUF];   /* a refused token leaves the state alone */
+          p = "Hello."; n = sc02_text_next_ex(&p, tiny, sizeof tiny, &c, &st);
+          CHECK(n == -1 && !memcmp(&st, &st2, sizeof st), "state untouched on overflow");
+          n = sc02_text_next_ex(&p, big, sizeof big, &c, &st); CHECK(n > 0 && !strncmp(big, "@glide=5 @semi", 14), "then speaks from the start: '%s'", big); }
+        { int worst = 0; char num[40];                               /* the longest token with intonation */
+          for (int a = 1; a <= 9; a++) for (int t = 2; t <= 9; t++) for (int u = 1; u <= 9; u++) {
+              sc02_text_state_t st = {0};
+              snprintf(num, sizeof num, "%d%d%d%d%d%d%d%d%d.777777777777", a, t, u, a, t, u, a, t, u);
+              p = num; n = sc02_text_next_ex(&p, b, sizeof b, &c, &st); if (n < 0) { worst = -1; break; } if (n > worst) worst = n; }
+          CHECK(worst > 0 && worst < SC02_TEXT_BUF - 1, "longest number with decimals and intonation: %d chars", worst); }
+        c.intonation = 36;
+        CHECK(strstr(say("Is it?", &c), "@semi=+36") != NULL, "the largest range: '%s'", say("Is it?", &c));
     }
 
     printf(fails ? "text tests: %d FAILED\n" : "text tests: all passed\n", fails);

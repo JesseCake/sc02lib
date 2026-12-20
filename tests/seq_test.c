@@ -72,6 +72,55 @@ int main(void)
         CHECK(sc02_seq_say(&seq, "XX.1") == -1);
         (void)h;
     }
+    {   /* @semi: semitones from the last @pitch; @glide: R1's low bits, kept by later pitch changes */
+        float hz;
+        CHECK(sc02_seq_say(&seq, "@pitch=100") == 0);
+        CHECK(fabsf(seq.base_hz - 100.0f) < 0.01f);
+        CHECK(sc02_seq_say(&seq, "@glide=5 @semi=+12") == 0);
+        hz = sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo);
+        CHECK(hz > 190.0f && hz < 210.0f && (seq.attrs.r1 & 7) == 5);   /* an octave up, to the chip's resolution */
+        CHECK(sc02_seq_say(&seq, "@semi=-12") == 0);
+        hz = sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo);
+        CHECK(hz > 60.0f && hz < 62.0f && (seq.attrs.r1 & 7) == 5);     /* 50 Hz is in the other bank: stops at its edge */
+        CHECK(sc02_seq_say(&seq, "@semi=0") == 0);
+        CHECK(fabsf(sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo) - 100.0f) < 3.0f);
+        CHECK(sc02_seq_say(&seq, "@pitch=150 @semi=0") == 0);           /* a new @pitch moves the whole tune */
+        CHECK(fabsf(sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo) - 150.0f) < 5.0f && (seq.attrs.r1 & 7) == 5);
+        CHECK(sc02_seq_say(&seq, "@semi=37") == -1);
+        CHECK(sc02_seq_say(&seq, "@semi=+x") == -1);
+        CHECK(sc02_seq_say(&seq, "@glide=8") == -1);
+        {   /* near 60 Hz bit 11 must not change within a tune: it switches at once while R1 glides (a squeal) */
+            int sp, bank;
+            CHECK(sc02_seq_say(&seq, "@pitch=60") == 0);
+            bank = (seq.attrs.r2lo >> 3) & 1;
+            CHECK(bank == 1);                                              /* room above for the accents */
+            for (sp = -12; sp <= 12; sp++) {
+                char t[24]; snprintf(t, sizeof t, "@semi=%+d", sp);
+                CHECK(sc02_seq_say(&seq, t) == 0);
+                CHECK(((seq.attrs.r2lo >> 3) & 1) == bank);
+            }
+            CHECK(sc02_seq_say(&seq, "@pitch=40") == 0 && ((seq.attrs.r2lo >> 3) & 1) == 0);
+            CHECK(sc02_seq_say(&seq, "@semi=+12 @semi=-12") == 0 && ((seq.attrs.r2lo >> 3) & 1) == 0);
+            CHECK(sc02_seq_say(&seq, "@pitch=30 @semi=-12") == 0);         /* below the chip's range: its lowest */
+        }
+        CHECK(sc02_seq_say(&seq, "@pitch=100 @glide=0") == 0);
+    }
+
+    {   /* the output lowpass: off by default, dulls the top when on, and off again restores the bright output exactly */
+        static float a[8000], b[8000], d[8000];
+        double hf_a = 0, hf_b = 0;
+        int i;
+        fresh(&chip, &seq, 0); sc02_seq_say(&seq, "S.0 S.0 E.0 S.0"); sc02_seq_render_f32(&seq, a, 8000);
+        fresh(&chip, &seq, 0); sc02_set_lowpass(&chip, 2000.0f); sc02_seq_say(&seq, "S.0 S.0 E.0 S.0"); sc02_seq_render_f32(&seq, b, 8000);
+        for (i = 1; i < 8000; i++) { hf_a += (a[i] - a[i - 1]) * (a[i] - a[i - 1]); hf_b += (b[i] - b[i - 1]) * (b[i] - b[i - 1]); }
+        CHECK(hf_a > 0 && hf_b < hf_a * 0.3);                          /* the hiss of S mostly gone */
+        fresh(&chip, &seq, 0); sc02_set_lowpass(&chip, 2000.0f); sc02_set_lowpass(&chip, 0.0f);
+        sc02_seq_say(&seq, "S.0 S.0 E.0 S.0"); sc02_seq_render_f32(&seq, d, 8000);
+        CHECK(memcmp(a, d, sizeof a) == 0);
+        fresh(&chip, &seq, 0); sc02_set_lowpass(&chip, 20000.0f);         /* above what 22 kHz output carries: off */
+        sc02_seq_say(&seq, "S.0 S.0 E.0 S.0"); sc02_seq_render_f32(&seq, d, 8000);
+        CHECK(memcmp(a, d, sizeof a) == 0);
+    }
 
     /* say_ex: where it stopped, and why */
     fresh(&chip, &seq, 0);

@@ -117,6 +117,22 @@ NEUTRAL_SUFFIXES = ["ing", "ed", "es", "s", "er", "ers", "ly", "ness", "ment", "
 UNSTRESSED_PREFIXES = ["be", "re", "de", "a", "con", "com", "ex", "pre", "pro", "dis", "per", "sup", "sur", "en", "em",
                        "in", "im", "ad", "ob", "ac", "ap", "as", "at", "ef", "es"]
 
+# ---- intonation (sc02_text_cfg_t.intonation, the range R in semitones; 0 turns it off).  Pitch is written as @semi
+# tokens relative to your @pitch.  Per sentence, with h = R/2 and q = (R+2)/4 (whole numbers, rounded down):
+#   declination   the top line T falls from h (six or more words before the sentence ends) to 0 (its last word)
+#   content words their primary-stressed vowel peaks at T + h (T + R in a sentence ending "!"), the rest sits at B = T - q
+#   function words (FUNCTION_WORDS) stay at B: no accent
+#   the last word before . ! or the end of the text: the peak, then a fall to -h
+#   the last word before ? : the stressed vowel low (B), then a rise to +R; but a question that starts with one of
+#                 WH_WORDS ends like a statement ("Where are you going?")
+#   the last word before , ; : the stressed vowel low (B), then a rise to T + h ("there is more")
+FUNCTION_WORDS = sorted("""a about after all also am an and any are as at be been before but by can could did do does for from
+had has have he her him his how i if in into is it its just me my no nor not of on or our out over she should so some than
+that the their them then there these they this those to up us very was we were what when where which while who whom whose
+why will with would you your""".split())
+INTONATION_GLIDE = 5      # @glide written once when intonation is on: how fast the chip slides between pitches (0..7)
+WH_WORDS = ["how", "what", "when", "where", "which", "who", "whom", "whose", "why"]
+
 # the NRL rules' own phoneme names -> ARPA
 NRL_TO_ARPA = {'p': 'P', 'b': 'B', 't': 'T', 'd': 'D', 'k': 'K', 'g': 'G', 'f': 'F', 'v': 'V', 'TH': 'TH', 'DH': 'DH', 's': 'S',
                'z': 'Z', 'SH': 'SH', 'ZH': 'ZH', 'h': 'HH', 'm': 'M', 'n': 'N', 'NG': 'NG', 'l': 'L', 'w': 'W', 'y': 'Y', 'r': 'R',

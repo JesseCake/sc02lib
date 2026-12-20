@@ -1,8 +1,8 @@
 /* say_demo -- English text to a WAV file through the whole chain: sc02_text -> sc02_seq -> the chip.
 
-     say_demo out.wav "Hello, this is a cloned Votrax." [pitch_hz] [rate] [out_rate_hz] [strict 0|1] [dur 0..3]
+     say_demo out.wav "Hello, this is a cloned Votrax." [pitch_hz] [rate] [out_rate_hz] [strict 0|1] [dur 0..3] [intonation]
 
-   Defaults: pitch 100 Hz, rate 10, dur 2.  rate sets the speed (0..15, higher is faster).  The text layer gives every phoneme
+   Defaults: pitch 100 Hz, rate 10, dur 2, intonation 4 (semitones; 0 speaks on one pitch).  rate sets the speed (0..15, higher is faster).  The text layer gives every phoneme
    its own duration, so dur (0 longest .. 3) only sets the length of the pauses between words.  It feeds the text one token at a time, as a UART handler would, and renders audio
    whenever the sequencer's queue is full. */
 #include <stdio.h>
@@ -29,6 +29,7 @@ int main(int argc, char **argv)
     static sc02_seq_t seq;
     sc02_config_t cfg;
     sc02_text_cfg_t tc;
+    sc02_text_state_t st = {0};
     char setting[96], tok[SC02_TEXT_BUF];
     const char *text, *p;
     int16_t *pcm;
@@ -44,6 +45,7 @@ int main(int argc, char **argv)
     sc02_seq_init(&seq, &chip, 3, NULL);
     sc02_text_cfg_init(&tc);
     tc.user_lookup = votrax_hook;
+    if (argc > 8) tc.intonation = (signed char)atoi(argv[8]);
 
     snprintf(setting, sizeof setting, "@pitch=%d @rate=%d @dur=%d", argc > 3 ? atoi(argv[3]) : 100, argc > 4 ? atoi(argv[4]) : 10,
              argc > 7 ? atoi(argv[7]) : 2);
@@ -54,7 +56,7 @@ int main(int argc, char **argv)
     if (!pcm) return 1;
 
     p = text;
-    while ((len = sc02_text_next(&p, tok, sizeof tok, &tc)) > 0) {
+    while ((len = sc02_text_next_ex(&p, tok, sizeof tok, &tc, &st)) > 0) {
         const char *q = tok;
         while (*q) {
             sc02_say_result_t r = sc02_seq_say_ex(&seq, q, &q, NULL);

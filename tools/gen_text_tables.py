@@ -5,7 +5,7 @@
 
 Needs   pip install cmudict wordfreq
 The dictionary holds only words the rules get wrong (unstressed-vowel differences do not count), taken from the --words most
-common English words that CMUdict knows, plus your overrides.  --words 0 gives rules only; a bigger number is a bigger table
+common English words that CMUdict knows, plus tools/extra_words.txt, plus your overrides.  --words 0 gives rules only; a bigger number is a bigger table
 (about 11 bytes per entry; roughly 1,700 entries for 5,000 words).  Overrides file: one "word  PH1 PH2 ..." per line in
 CMUdict spelling with stress digits (e.g.  votrax  V OW1 T R AE2 K S ), '#' starts a comment.
 """
@@ -16,13 +16,15 @@ import nrl_ref, sc02_map, text_ref
 WORD_RE = re.compile(r"^[a-z]+('[a-z]+)*$")
 ARPA_IDX = {n: i for i, n in enumerate(sc02_map.ARPA)}
 
+VOWEL_LIST = [a for a in sc02_map.ARPA if a in sc02_map.VOWELS]        # a secondary-stressed vowel is stored as 40 + its place here
+
 def cmu_to_bytes(phones):
-    """CMUdict phones -> list of (arpa_idx, stress); AH0 becomes AX."""
+    """CMUdict phones -> list of (arpa_idx, stress): stress 0 none, 1 primary, 2 secondary (consonants 0); AH0 becomes AX."""
     out = []
     for p in phones:
         base, st = re.sub(r"\d", "", p), (p[-1] if p[-1].isdigit() else "")
         if base == "AH" and st == "0": base = "AX"
-        out.append((ARPA_IDX[base], 0 if st == "0" else 1))
+        out.append((ARPA_IDX[base], {"1": 1, "2": 2}.get(st, 0)))
     return out
 
 def cmu_primary(phones):
@@ -54,7 +56,9 @@ def stress_wrong(ref, word):
     return got_v.index(1) != ref_v.index(1) if 1 in ref_v and 1 in got_v else False
 
 def encode(entries):
-    """entries: sorted [(word, [(idx, stress)])] -> bytes (prefix, suffix length, suffix, phonemes; last phoneme has bit 7)."""
+    """entries: sorted [(word, [(idx, stress)])] -> bytes (prefix, suffix length, suffix, phonemes; last phoneme has bit 7).
+    A phoneme byte is the ARPA index (bit 6 set: primary stress), or 40 + the vowel's place in VOWEL_LIST for a
+    secondary-stressed vowel."""
     blob, prev = bytearray(), ""
     for w, ph in entries:
         pre = 0
@@ -62,14 +66,15 @@ def encode(entries):
         if len(w) - pre > 31 or len(w) > 31 or not ph: raise SystemExit("bad entry " + w)
         blob += bytes([pre, len(w) - pre]) + w[pre:].encode()
         for k, (i, s) in enumerate(ph):
-            blob.append(i | (s << 6) | (0x80 if k == len(ph) - 1 else 0))
+            low = 40 + VOWEL_LIST.index(sc02_map.ARPA[i]) if s == 2 else i | (0x40 if s == 1 else 0)
+            blob.append(low | (0x80 if k == len(ph) - 1 else 0))
         prev = w
     return bytes(blob)
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--words", type=int, default=5000, help="consider this many of the most common words (default 5000; 0 = none)")
-    ap.add_argument("--overrides", help="file of extra/replacement pronunciations")
+    ap.add_argument("--overrides", help="file of extra/replacement pronunciations (read after tools/extra_words.txt)")
     a = ap.parse_args()
     import cmudict
     cmu = cmudict.dict()
@@ -80,8 +85,9 @@ def main():
         for w in cand:
             ref = cmu_to_bytes(cmu[w][0])
             if wlev(ref, rules_phones(w)) >= 1 or stress_wrong(cmu_primary(cmu[w][0]), w): chosen[w] = ref
-    if a.overrides:
-        for line in open(a.overrides):
+    files = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "extra_words.txt")] + ([a.overrides] if a.overrides else [])
+    for path in files:
+        for line in open(path):
             line = line.split("#")[0].split()
             if not line: continue
             w = line[0].lower()
@@ -118,6 +124,12 @@ def main():
     w("static const uint8_t sc02_arpa_vowel[SC02_ARPA_COUNT] = {%s};" % ",".join("1" if n in sc02_map.VOWELS else "0" for n in sc02_map.ARPA))
     w("static const uint8_t sc02_arpa_voiceless[SC02_ARPA_COUNT] = {%s};" % ",".join("1" if n in sc02_map.VOICELESS else "0" for n in sc02_map.ARPA))
     w("static const uint8_t sc02_arpa_front[SC02_ARPA_COUNT] = {%s};" % ",".join("1" if n in sc02_map.FRONT else "0" for n in sc02_map.ARPA))
+    w("static const uint8_t sc02_vowel_list[%d] = {%s};   /* dictionary bytes 40.. are these vowels with secondary stress */" % (len(VOWEL_LIST), ",".join(str(ARPA_IDX[a]) for a in VOWEL_LIST)))
+    w("static const char *const sc02_function_words[%d] = {%s};" % (len(sc02_map.FUNCTION_WORDS), ",".join('"%s"' % x for x in sc02_map.FUNCTION_WORDS)))
+    w("#define SC02_N_FUNCTION_WORDS %d" % len(sc02_map.FUNCTION_WORDS))
+    w("static const char *const sc02_wh_words[%d] = {%s};" % (len(sc02_map.WH_WORDS), ",".join('"%s"' % x for x in sc02_map.WH_WORDS)))
+    w("#define SC02_N_WH_WORDS %d" % len(sc02_map.WH_WORDS))
+    w("#define SC02_INTONATION_GLIDE %d" % sc02_map.INTONATION_GLIDE)
     for k, c in enumerate(sc02_map.CONTEXTS): w("#define SC02_CTX_%s (1u << %d)" % (c.upper(), k))
     w("typedef struct { uint32_t mask; const char *s, *u; } sc02_map_entry_t;   /* used if all of mask's contexts hold */")
     ents, mstart = [], []

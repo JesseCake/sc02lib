@@ -25,6 +25,7 @@ static char speak[256];                        /* the line being spoken */
 static const char *text_p;                     /* next English text to convert, or NULL */
 static char tok[SC02_TEXT_BUF];                /* one converted word */
 static const char *tok_p;                      /* the part of tok (or of a '!' line) not yet queued, or NULL */
+static sc02_text_state_t text_st;              /* intonation's place in the sentence; zeroed for each new line */
 
 /* Move as much as fits into the sequencer's queue; returns at once when the queue is full. */
 static void feed()
@@ -38,7 +39,7 @@ static void feed()
         }
         tok_p = NULL;
         if (!text_p) return;
-        if (sc02_text_next(&text_p, tok, sizeof tok, NULL) <= 0) { text_p = NULL; return; }
+        if (sc02_text_next_ex(&text_p, tok, sizeof tok, NULL, &text_st) <= 0) { text_p = NULL; return; }
         tok_p = tok;
     }
 }
@@ -48,7 +49,7 @@ static void start_speaking(const char *s)
     strncpy(speak, s, sizeof speak - 1);
     speak[sizeof speak - 1] = 0;
     if (speak[0] == '!') { text_p = NULL; tok_p = speak + 1; }      /* raw phonemes */
-    else                 { text_p = speak; tok_p = NULL; }
+    else                 { text_p = speak; tok_p = NULL; memset(&text_st, 0, sizeof text_st); }
 }
 
 static void read_serial()

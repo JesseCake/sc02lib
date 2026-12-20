@@ -77,7 +77,11 @@ while (*p) {
 Text format: whitespace- or comma-separated tokens. **Phonemes** are the data-book names (`PA E E1 Y … HF HFC HN Z S J SCH V
 F THV TH M N NG :A :OH :U :UH E2 LB`; `sc02_phoneme_name(i)` lists all 64). **Settings** apply to what follows:
 `@rate=0..15 @artic=0..7 @amp=0..15 @tone=0..255 @dur=0..3 @pitch=<Hz>` (also `@r1`, `@r2`). `@dur` is the DR bits: 0 is four frames,
-3 is one. A phoneme can carry its own duration, written as in the data book: `HF.1 EH1.1 UH3.2 LF.0` (DR bits after the dot; it
+3 is one. `@semi=+3` moves the pitch in semitones from the last `@pitch` (`@semi=-2`, `@semi=0` back to it), so a later `@pitch`
+moves a whole tune; `@glide=0..7` sets how fast the chip slides to a new pitch (0 slowest, about 50 ms a semitone at rate 10;
+7 is eight times that). The chip's pitch register has a top bit that switches at once while the rest glides; it flips near 60 Hz,
+so `@pitch` picks a side (above, unless you ask for less than about 57 Hz) and `@semi` stays on it. Around 60 Hz a tune
+therefore can't go much lower than 61 Hz; below 57 Hz it can't go above 59 Hz. A phoneme can carry its own duration, written as in the data book: `HF.1 EH1.1 UH3.2 LF.0` (DR bits after the dot; it
 overrides `@dur` for that phoneme only). This is what the text layer produces. Rows (`sc02_row_t`, the five register values) give full control; `sc02_seq_push_row`.
 
 To act as the chip on a real bus, use layer 1: capture each bus write and call `sc02_write(reg, value)` (reg is RS2..RS0),
@@ -85,6 +89,11 @@ drive your A/R pin from `sc02_request()`, and render in small blocks so A/R is u
 time advances in **filter-clock ticks** (`fc = XCK / (2 (256 − tone))`, about 18 kHz at the default tone, ~56 µs per tick) and only
 inside `sc02_render_*`, so a write takes effect at the sample position where you made it: keep render blocks small (tens of samples)
 if A/R latency matters. **Capturing the bus (PIO) and level-shifting a 5 V host are not part of this library.**
+
+**A duller, period sound:** `sc02_set_lowpass(&chip, 3000.0f)` adds a lowpass filter after the model's output (cutoff in Hz,
+−6 dB there, 24 dB an octave above it; 0 turns it off, the default). The model is bright up to the output's limit. The real
+chips were heard through output filters and small speakers that took the top off. 2,500–4,000 Hz sounds like an arcade cabinet
+or toy. It costs two biquads per output sample.
 
 ## From Python, on a PC
 
@@ -105,8 +114,9 @@ It carries a copy of `src/` and `include/`; after changing the C here, run its `
 
 sc02_text_cfg_t tc;  sc02_text_cfg_init(&tc);          /* or pass NULL for the defaults */
 char tok[SC02_TEXT_BUF];
+sc02_text_state_t st = {0};                            /* zero it for each new text */
 const char *p = "Hello, this is a cloned Votrax.";
-while (sc02_text_next(&p, tok, sizeof tok, &tc) > 0) {  /* one word, number or pause at a time */
+while (sc02_text_next_ex(&p, tok, sizeof tok, &tc, &st) > 0) {  /* one word, number or pause at a time */
     const char *q = tok;
     while (*q) {
         if (sc02_seq_say_ex(&seq, q, &q, NULL) == SC02_SAY_QUEUE_FULL)
@@ -140,6 +150,10 @@ pip install cmudict wordfreq
 python3 -I tools/gen_text_tables.py --words 10000 --overrides my_words.txt > src/sc02_text_tables.h
 ```
 
+`tools/extra_words.txt` lists words that are always included, even outside the commonest N, because the rules get them
+wrong ("Jesse": the rules make the final e silent). Add a line there to fix a word for everyone, or use `--overrides`
+for your own build.
+
 `my_words.txt` has lines like `votrax  V OW1 T R AE2 K S` (CMUdict spelling: phonemes, stress digits 0/1/2); a line replaces the same word from CMUdict.
 Without regenerating, `cfg.user_lookup` lets you say a word your way at run time; return an SC-02 phoneme string
 (`"V OU T R AE1 K S"`, with or without durations) or NULL to carry on.
@@ -166,13 +180,29 @@ The single phonemes follow the data book's example words (`UH3` is "nUt", so it 
 as numbers (up to 999,999,999, "3.14" as "three point one four", up to 12 decimals; longer or zero-padded strings digit by digit); `& % @ + =` are spoken;
 `, ; :` and `. ! ?` give pauses (`comma_gap`, `sentence_gap`, in PA phonemes); everything else is skipped. There is no abbreviation or
 acronym handling ("Dr." is a sentence end), and no homograph handling ("read", "lead"). Stress sets durations and vowel choices,
-but there is no intonation: speech is monotone at the pitch you set, and `@pitch` tokens between words are yours to add. Dictionary
+and the pitch (below). Dictionary
 words carry CMUdict's stress. Words spelled by the rules get one stressed vowel, picked by a small rule (`STRESS_SUFFIXES` and
 friends in `tools/sc02_map.py`): a suffix such as "-tion" or "-ity" fixes it, an unstressed prefix such as "be-", "re-" or "con-"
 moves it to the second vowel, and otherwise it falls on the first. That rule is right for 84% of the commonest 5,000 words it
 handles; the generator puts the rest in the dictionary. A doubled consonant the rules produce is said once.
 
-**Cost:** 34 KB of flash on the Cortex-M33 with the default 5,000-word dictionary (21 KB of it the dictionary), no RAM of its own.
+**Intonation** (`cfg.intonation`, the range in semitones: default 4, 0 for one flat pitch). The text layer writes `@semi` tokens,
+so the tune rides on whatever `@pitch` you set. The rules are the classic ones of rule-based synthesizers, in
+`tools/sc02_map.py` with their numbers:
+
+- **Declination:** the pitch line drifts down through the last five words of each sentence, then resets for the next.
+- **Accents:** the stressed syllable of each content word is raised; function words ("the", "of", "and", "you"…, the
+  `FUNCTION_WORDS` list) stay low. In a sentence ending `!` the accents are twice as high.
+- **Endings:** `.` and the end of the text fall to the bottom of the range. `?` rises to the top, unless the sentence began with a
+  question word ("Where are you going?" falls, as people say it). A word before `, ; :` rises a little ("red, green, and blue").
+
+The pitch moves start on the consonant before the stressed vowel, and the chip glides between them (`@glide`, set once). When
+the move has to happen inside a single vowel (the last word "home?"), its phoneme is split in two of the same total length. Timing
+is unchanged. It knows nothing of meaning, so it cannot stress the new or contrasting word as a person would. This needs the
+few bytes of `sc02_text_state_t` carried between tokens: `sc02_text_next_ex` (or `sc02_text_to_phonemes`, which keeps its own).
+Plain `sc02_text_next` keeps no state and speaks on one pitch.
+
+**Cost:** about 35 KB of flash on the Cortex-M33 with the default 5,000-word dictionary (21 KB of it the dictionary), no RAM of its own beyond the 4-byte `sc02_text_state_t` you keep.
 I have not timed it on the Pico. The buffer a caller needs is `SC02_TEXT_BUF` (1,024 bytes).
 
 ## One decision you should make: `strict_ar`
@@ -235,14 +265,15 @@ the board. If it's too heavy, `-DSC02_OVERSAMPLE=2` halves the output filter's w
 ## What isn't here
 
 - **Good text to speech.** The chip knows phonemes, never words, and `sc02_text` is a plain rule-and-dictionary converter
-  (see *Text to speech* for what it leaves out): expect the flat, robotic delivery these chips are known for, and some
+  (see *Text to speech* for what it leaves out): expect the robotic delivery these chips are known for (the intonation is
+  rules, not understanding), and some
   mispronounced words. The reference project has no standalone text-to-phoneme to lift out (its text rules are the original
   devices' firmware), so this layer is new, from public rules and a public dictionary.
 - **Whatever the reference lists as unmodelled:** the source of F4, the meaning of NAS/F2Q, ROM flag bits b03–b04, power-down
   and reset details. They are inherited, not fixed.
 - **Hardware I/O:** no bus capture, A/R pin, DAC/PWM/I²S code.
-- **Real-chip validation of the prosody:** `@pitch` follows the chip's own steps (about a semitone near 100 Hz); intonation
-  contours are yours to write as rows. The text layer's phoneme choices follow the manufacturer's guide but have not been checked by ear here.
+- **Real-chip validation of the prosody:** `@pitch` and `@semi` follow the chip's own steps (about a semitone near 100 Hz, two
+  near 200 Hz), so a small intonation range is coarse at high pitches. The text layer's phoneme choices follow the manufacturer's guide but have not been checked by ear here.
 
 ## Files
 

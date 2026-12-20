@@ -1,0 +1,5 @@
+# Words always in the dictionary, on top of the --words most common ones: words outside that list that the spelling rules
+# get wrong.  One "word  PHONEMES" per line, in CMUdict spelling with stress digits (1 primary, 2 secondary, 0 none); look a
+# word up with  python3 -c "import cmudict; print(cmudict.dict()['word'])".  gen_text_tables.py reads this file by default;
+# --overrides adds your own file after it (its entries win).
+jesse  JH EH1 S IY0

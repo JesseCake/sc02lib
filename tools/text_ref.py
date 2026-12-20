@@ -5,6 +5,8 @@ import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import nrl_ref, sc02_map
+ARPA_IDX = {n: i for i, n in enumerate(sc02_map.ARPA)}
+VOWEL_LIST = [a for a in sc02_map.ARPA if a in sc02_map.VOWELS]
 
 def load_dict(header=os.path.join(HERE, "..", "src", "sc02_text_tables.h")):
     txt = open(header).read()
@@ -17,7 +19,9 @@ def load_dict(header=os.path.join(HERE, "..", "src", "sc02_text_tables.h")):
         ph = []
         while True:
             b = blob[i]; i += 1
-            ph.append((b & 0x3F, (b >> 6) & 1))
+            low = b & 0x3F
+            if low >= 40: ph.append((ARPA_IDX[VOWEL_LIST[low - 40]], 2))     # secondary stress
+            else: ph.append((low, 1 if b & 0x40 else 0))
             if b & 0x80: break
         d[w] = ph; prev = w
     assert len(d) == n, (len(d), n)
@@ -25,18 +29,63 @@ def load_dict(header=os.path.join(HERE, "..", "src", "sc02_text_tables.h")):
 
 ARPA_IDX = {n: i for i, n in enumerate(sc02_map.ARPA)}
 
-def to_sc02(ph, dark_l=True):
-    """ph: [(arpa_idx, stress)] -> SC-02 phoneme string: for each phoneme the first MAP entry whose context holds"""
+def split_map(s, target, emit):
+    """one map string with the pitch moved to target partway through (see say_split in sc02_text.c)"""
+    toks = s.split()
+    if len(toks) > 1: emit(toks[0]); emit(("semi", target)); emit(" ".join(toks[1:])); return
+    if len(s) > 2 and s[-2] == "." and s[-1] in "012":
+        a, b = {"0": "22", "1": "23", "2": "33"}[s[-1]]
+        emit(s[:-1] + a); emit(("semi", target)); emit(s[:-1] + b); return
+    emit(s); emit(("semi", target))
+
+def to_sc02(ph, dark_l=True, plan=None, flat=False, out=None):
+    """ph: [(arpa_idx, stress)] -> SC-02 phoneme string: for each phoneme the first MAP entry whose context holds.
+    plan: dict(B, P, fin, target) for intonation (fin: None, "fall", "rise"); out: a Pitch to write through."""
     names = [sc02_map.ARPA[idx] for idx, _ in ph]
-    out = []
+    out = out or Pitch()
+    at, split, split_to = [None] * len(ph), -1, 0
+    if plan and ph:
+        vow = [i for i, x in enumerate(names) if x in sc02_map.VOWELS]
+        prim = [i for i in vow if ph[i][1] == 1]; sec = [i for i in vow if ph[i][1] == 2]
+        sv = prim[0] if prim else sec[0] if sec else vow[0] if vow else -1
+        at[0] = plan["B"]
+        if sv >= 0:
+            on = sv - 1 if sv > 0 and names[sv - 1] not in sc02_map.VOWELS else sv
+            nv = next((i for i in vow if i > sv), -1)
+            if plan["fin"] is None:
+                if not flat:
+                    at[on] = plan["P"]
+                    if sv + 1 < len(ph): at[sv + 1] = plan["B"]
+            else:
+                at[on] = plan["P"] if plan["fin"] == "fall" else plan["B"]
+                if nv >= 0: at[sv + 1] = plan["target"]
+                else: split, split_to = sv, plan["target"]
     for i, (idx, st) in enumerate(ph):
+        if at[i] is not None: out.add(("semi", at[i]))
         have = sc02_map.contexts_of(names, i, dark_l)
         for ctx, s, u in sc02_map.MAP[names[i]]:
             m = sc02_map.context_mask(ctx)
             if have & m == m:
-                out.append(s if (st or names[i] not in sc02_map.VOWELS) else u)   # consonants: always the first string
+                s = s if (st or names[i] not in sc02_map.VOWELS) else u   # consonants: always the first string
+                if i == split: split_map(s, split_to, out.add)
+                else: out.add(s)
                 break
-    return " ".join(x for x in out if x)
+    return out.text()
+
+class Pitch:
+    """collects output, writing @semi only when the pitch changes (as ob_semi in sc02_text.c)"""
+    def __init__(self, semi=None): self.parts, self.semi = [], semi
+    def add(self, x):
+        if isinstance(x, tuple):
+            if x[1] == self.semi: return
+            self.semi = x[1]; x = "@semi=" + ("%+d" % x[1] if x[1] else "0")
+        if x: self.parts.append(x)
+    def text(self): return " ".join(self.parts)
+
+def final_word_plan(R):
+    """the plan for a word that ends the text (what an isolated word gets): see make_plan in sc02_text.c"""
+    h, q = R // 2, (R + 2) // 4
+    return dict(B=-q, P=h, fin="fall", target=-h)
 
 def stress_index(word, vowels):
     """which of a rule-spelled word's vowels (ARPA names, in order) takes the stress: see STRESS_SUFFIXES in sc02_map.py"""
@@ -69,8 +118,14 @@ def rules_ph(word):
         out.append((ARPA_IDX[a], st))
     return out
 
-def speak(word, d):
-    return to_sc02(d[word] if word in d else rules_ph(word))
+INTONATION = 4   # sc02_text_cfg_init's default
+
+def speak(word, d, R=INTONATION):
+    """a word on its own, as sc02_text_to_phonemes says it with word_gap 0"""
+    ph = d[word] if word in d else rules_ph(word)
+    if not R: return to_sc02(ph)
+    p = Pitch(); p.add("@glide=%d" % sc02_map.INTONATION_GLIDE)
+    return to_sc02(ph, plan=final_word_plan(R), out=p)
 
 if __name__ == "__main__":
     import cmudict
