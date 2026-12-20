@@ -41,6 +41,12 @@ sc02_seq_render_i16(&seq, buf, 256);               /* from your audio-fill loop;
 `sc02_seq_render_*` always returns exactly the samples you ask for: silence before the first phoneme, the speech, then a
 rest on PA when the queue runs dry. `sc02_seq_idle()` tells you the utterance is over.
 
+For live control (a keyboard, a MIDI note, a knob): `sc02_seq_interrupt()` cuts off what is playing, so the next phoneme
+you push starts at the next render instead of when the current one ends (with nothing pushed, a pause starts at once).
+`sc02_seq_apply_now()` applies settings you have just given, such as `sc02_seq_say(&seq, "@rate=13")`, to the sound
+playing now and to the rows still queued, not only to phonemes pushed later. It is for knobs that should be felt mid-word.
+Call it from the thread that renders.
+
 **On the Pico:** call `sc02_seq_render_i16` from whatever refills your audio buffer (a DMA-fed PWM or I²S double
 buffer, or a loop on the second core), and convert the int16 samples to your output format (PWM duty = `(s >> 6) + 512`,
 say). Feed text from the main loop, a UART handler or another core; the queue is safe for **one producer and one
@@ -79,7 +85,8 @@ while (*p) {
 
 Text format: whitespace- or comma-separated tokens. **Phonemes** are the data-book names (`PA E E1 Y … HF HFC HN Z S J SCH V
 F THV TH M N NG :A :OH :U :UH E2 LB`; `sc02_phoneme_name(i)` lists all 64). **Settings** apply to what follows:
-`@rate=0..15 @artic=0..7 @amp=0..15 @tone=0..255 @dur=0..3 @pitch=<Hz>` (also `@r1`, `@r2`). `@dur` is the DR bits: 0 is four frames,
+`@rate=0..15 @artic=0..7 @amp=0..15 @tone=0..255 @dur=0..3 @pitch=<Hz>` (also `@r1`, `@r2`). `@pitch` and `@semi`
+take decimals (`@pitch=130.81`, `@semi=+0.5`), for example to tune to musical notes. `@dur` is the DR bits: 0 is four frames,
 3 is one. `@semi=+3` moves the pitch in semitones from the last `@pitch` (`@semi=-2`, `@semi=0` back to it), so a later `@pitch`
 moves a whole tune; `@glide=0..7` sets how fast the chip slides to a new pitch (0 slowest, 7 eight times faster). The chip
 glides a fixed number of register counts per second, which is twice as many semitones at twice the pitch, so `@pitch` picks

@@ -146,6 +146,39 @@ int main(void)
         CHECK(memcmp(a, d, sizeof a) == 0);
     }
 
+    {   /* decimals in @pitch and @semi */
+        fresh(&chip, &seq, 0);
+        CHECK(sc02_seq_say(&seq, "@pitch=41.2") == 0 && fabsf(seq.base_hz - 41.2f) < 0.001f);
+        CHECK(sc02_seq_say(&seq, "@pitch=110 @semi=+0.5") == 0);
+        CHECK(sc02_seq_say(&seq, "@pitch=41.") == -1 && sc02_seq_say(&seq, "@pitch=4x") == -1 && sc02_seq_say(&seq, "@semi=36.5") == -1);
+    }
+    {   /* interrupt: the new word starts at once, mid-phoneme; alone, a pause starts at once */
+        static float a[4000];
+        fresh(&chip, &seq, 0);
+        sc02_seq_say(&seq, "AH.0 AH.0 AH.0 AH.0 AH.0 AH.0");
+        sc02_seq_render_f32(&seq, a, 1000);                           /* well into the first AH */
+        sc02_seq_interrupt(&seq);
+        sc02_seq_say(&seq, "E.0 E.0");
+        CHECK(sc02_seq_pending(&seq) == 5 + 2);                       /* nothing dropped until the next render */
+        sc02_seq_render_f32(&seq, a, 64);
+        CHECK((sc02_read_reg(&chip, 0) & 0x3F) == (unsigned)sc02_phoneme_code("E"));
+        CHECK(sc02_seq_pending(&seq) == 1);                           /* the old AHs gone, one E left */
+        sc02_seq_interrupt(&seq);
+        sc02_seq_render_f32(&seq, a, 64);
+        CHECK((sc02_read_reg(&chip, 0) & 0x3F) == 0 && sc02_seq_pending(&seq) == 0);   /* a pause, now */
+    }
+    {   /* apply_now: a new rate reaches the chip at once and the rows still queued */
+        static float a[2000];
+        fresh(&chip, &seq, 0);
+        sc02_seq_say(&seq, "AH.0 AH.0 AH.0");
+        sc02_seq_render_f32(&seq, a, 500);
+        CHECK(sc02_seq_say(&seq, "@rate=14") == 0);
+        CHECK((sc02_read_reg(&chip, 2) >> 4) == 10);                  /* not yet */
+        sc02_seq_apply_now(&seq);
+        CHECK((sc02_read_reg(&chip, 2) >> 4) == 14);
+        CHECK((seq.q[seq.head].r[2] >> 4) == 14);
+    }
+
     /* say_ex: where it stopped, and why */
     fresh(&chip, &seq, 0);
     {
