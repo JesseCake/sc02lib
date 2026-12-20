@@ -1,0 +1,21 @@
+{
+  "name": "sc02",
+  "version": "0.1.0",
+  "description": "A Votrax SC-02 / SSI-263 speech chip as a small C library: the chip model, a phoneme sequencer and English text to phonemes. Float, no heap; written for the Raspberry Pi Pico 2 (RP2350).",
+  "keywords": "speech, tts, votrax, sc-02, ssi-263, synthesizer, audio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JesseCake/sc02lib.git"
+  },
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "headers": ["sc02.h", "sc02_seq.h", "sc02_text.h"],
+  "build": {
+    "srcDir": "src",
+    "includeDir": "include"
+  },
+  "export": {
+    "exclude": ["tests", "examples/*/.pio"]
+  }
+}

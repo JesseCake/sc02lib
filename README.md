@@ -1,0 +1,276 @@
+# sc02 — a Votrax SC-02 / SSI-263 voice as a small C library
+
+The SC-02 is the Votrax name for Silicon Systems' **SSI-263** speech chip. This library is a **reimplementation of what the chip
+does**, not an emulation of any machine around it: write its five registers, watch the A/R line, pull audio. It runs
+on any host with a C99 compiler, and is written for the Raspberry Pi Pico 2 (RP2350: Cortex-M33 with a single-precision FPU). It
+has been cross-compiled for that core but **not yet run on one** (see *What was and wasn't tested*).
+
+It is a float, no-malloc port of the chip model in [tgeczy/ssi263-speech](https://github.com/tgeczy/ssi263-speech)
+(MIT, Tamas Geczy). That project's engine, ROM reading and measurements are the substance; see `NOTICE`.
+
+Four layers, use whichever you need:
+
+| Layer | Header | What you do |
+|---|---|---|
+| the chip | `sc02.h` | `sc02_write()` registers, `sc02_request()` is A/R, `sc02_render_*()` gives audio |
+| a sequencer | `sc02_seq.h` | queue phonemes (or text); it answers A/R for you |
+| English text | `sc02_text.h` | turns ordinary text into phonemes for the sequencer (rules + a small dictionary) |
+| your own front end | — | a serial protocol, a bus bridge… in front of any of these |
+
+## Quick start
+
+```c
+#include "sc02_seq.h"
+
+static sc02_t chip;            /* 3 KB, caller-owned: no heap */
+static sc02_seq_t seq;
+
+sc02_config_t cfg = { .out_rate_hz = 22050 };
+sc02_init(&chip, &cfg);
+sc02_seq_init(&seq, &chip, 3, NULL);              /* mode 3, default voice */
+
+sc02_seq_say(&seq, "@pitch=110 @rate=9 HF EH1 L OU PA");      /* from anywhere */
+
+int16_t buf[256];
+sc02_seq_render_i16(&seq, buf, 256);               /* from your audio-fill loop; call it continuously */
+```
+
+`sc02_seq_render_*` always returns exactly the samples you ask for: silence before the first phoneme, the speech, then a
+rest on PA when the queue runs dry. `sc02_seq_idle()` tells you the utterance is over.
+
+**On the Pico:** call `sc02_seq_render_i16` from whatever refills your audio buffer (a DMA-fed PWM or I²S double
+buffer, or a loop on the second core), and convert the int16 samples to your output format (PWM duty = `(s >> 6) + 512`,
+say). Feed text from the main loop, a UART handler or another core; the queue is safe for **one producer and one
+consumer** without a lock. **I haven't run it on hardware** (see *What was and wasn't tested*).
+
+### In a PlatformIO project
+
+Add the library to `platformio.ini`; it builds on any platform with a C99 compiler:
+
+```ini
+lib_deps = https://github.com/JesseCake/sc02lib.git
+```
+
+`examples/pico2_serial_say` is a complete Pico 2 project (Arduino-Pico core): it speaks at boot, then says each line you
+type in the serial monitor, as 22,050 Hz PWM audio on GPIO 1. Wire an amplifier, or for a quick test a small speaker
+through a 100 Ω resistor, between GPIO 1 and GND. Build and flash it with `cd examples/pico2_serial_say && pio run -t upload`.
+It compiles here (21 KB RAM, 116 KB flash) but **has not been run on a board**.
+
+### With the Pico SDK (CMake)
+
+`add_subdirectory(sc02lib)` and `target_link_libraries(your_app sc02)` (`CMakeLists.txt`).
+
+### Bridging input from something else
+
+Text is the easy pipe: send lines like `@pitch=105 HF EH1 L OU\n` over UART/USB/SPI and hand each to the sequencer. When the
+queue fills, `sc02_seq_say_ex` tells you exactly where to resume:
+
+```c
+const char *p = line;
+while (*p) {
+    sc02_say_result_t r = sc02_seq_say_ex(&seq, p, &p, NULL);
+    if (r == SC02_SAY_BAD_TOKEN) { report_error(p); break; }
+    if (r == SC02_SAY_QUEUE_FULL) wait_for_audio_to_drain();     /* then loop: it resumes at p */
+}
+```
+
+Text format: whitespace- or comma-separated tokens. **Phonemes** are the data-book names (`PA E E1 Y … HF HFC HN Z S J SCH V
+F THV TH M N NG :A :OH :U :UH E2 LB`; `sc02_phoneme_name(i)` lists all 64). **Settings** apply to what follows:
+`@rate=0..15 @artic=0..7 @amp=0..15 @tone=0..255 @dur=0..3 @pitch=<Hz>` (also `@r1`, `@r2`). `@dur` is the DR bits: 0 is four frames,
+3 is one. Rows (`sc02_row_t`, the five register values) give full control; `sc02_seq_push_row`.
+
+To act as the chip on a real bus, use layer 1: capture each bus write and call `sc02_write(reg, value)` (reg is RS2..RS0),
+drive your A/R pin from `sc02_request()`, and render in small blocks so A/R is updated on time. Note that the chip's
+time advances in **filter-clock ticks** (`fc = XCK / (2 (256 − tone))`, about 18 kHz at the default tone, ~56 µs per tick) and only
+inside `sc02_render_*`, so a write takes effect at the sample position where you made it: keep render blocks small (tens of samples)
+if A/R latency matters. **Capturing the bus (PIO) and level-shifting a 5 V host are not part of this library.**
+
+## From Python, on a PC
+
+The Python package is a separate repo, [sc02py](https://github.com/JesseCake/sc02py). It binds this same C code, so
+it sounds identical:
+
+```
+pip install git+https://github.com/JesseCake/sc02py.git
+sc02py "Hello, this is a cloned Votrax."
+```
+
+It carries a copy of `src/` and `include/`; after changing the C here, run its `tools/update_vendor.sh`.
+
+## Text to speech
+
+```c
+#include "sc02_text.h"
+
+sc02_text_cfg_t tc;  sc02_text_cfg_init(&tc);          /* or pass NULL for the defaults */
+char tok[SC02_TEXT_BUF];
+const char *p = "Hello, this is a cloned Votrax.";
+while (sc02_text_next(&p, tok, sizeof tok, &tc) > 0) {  /* one word, number or pause at a time */
+    const char *q = tok;
+    while (*q) {
+        if (sc02_seq_say_ex(&seq, q, &q, NULL) == SC02_SAY_QUEUE_FULL)
+            wait_for_audio_to_drain();                  /* the queue is full: let the audio loop run, then resume */
+    }
+}
+```
+
+`examples/desktop/say_demo.c` is this loop as a program (build it as shown under *Files*): `say_demo out.wav "Hello, this is a cloned Votrax." 80 6` (pitch 80 Hz, rate 6).
+
+**How a word is spoken:** your own hook first (`user_lookup`, below), then the exception dictionary, then the NRL letter-to-sound rules.
+The rules (346 of them, from the 1976 Naval Research Laboratory report) say any string of letters, so nothing is ever
+unpronounceable; they get about 70% of the 5,000 commonest words right by that measure, and fewer of the rarer ones. The dictionary
+holds only the words the rules get wrong, taken from CMUdict in order of how common they are, so a little data goes a long way.
+
+| `--words` | dictionary entries | dictionary bytes | rules alone right (the commonest N words) |
+|---|---|---|---|
+| 0 | 0 | 0 | — |
+| 1,000 | 235 | 2.4 KB | 77% |
+| 2,000 | 519 | 5.5 KB | 74% |
+| **5,000 (default)** | **1,492** | **16.4 KB** | 70% |
+| 10,000 | 3,282 | 36.2 KB | 67% |
+| 20,000 | 7,179 | 79.8 KB | 64% |
+
+("Right" means the same phonemes as CMUdict, counting a different unstressed vowel as right; the table is the share of those commonest words that need no dictionary entry. It measures the pronunciation, not how it sounds on the chip.) Regenerate with a different size or your own words:
+
+```
+pip install cmudict wordfreq
+python3 -I tools/gen_text_tables.py --words 10000 --overrides my_words.txt > src/sc02_text_tables.h
+```
+
+`my_words.txt` has lines like `votrax  V OW1 T R AE2 K S` (CMUdict spelling: phonemes, stress digits 0/1/2); a line replaces the same word from CMUdict.
+Without regenerating, `cfg.user_lookup` lets you say a word your way at run time; return an SC-02 phoneme string
+(`"V OU T R AE1 K S"`) or NULL to carry on.
+
+**Tuning the sound:** `tools/sc02_map.py` is the table from English phonemes to SC-02 phonemes, a stressed and an unstressed form
+of each, with the chip's own formant targets listed in the comments. Edit it, regenerate, listen. Two context rules are in
+`src/sc02_text.c` (AO before R becomes `O`; an L after a vowel and not before one becomes the dark `LF`, switchable with `cfg.dark_l`). Diphthongs are two SC-02
+phonemes (`AY` → `AH1 IE`, `EY` → `A AY`, …).
+
+**What it does with the text:** words are case-insensitive, and an apostrophe inside a word is part of it ("don't"). Digits are spoken
+as numbers (up to 999,999,999, "3.14" as "three point one four"; longer or zero-padded strings digit by digit); `& % @ + =` are spoken;
+`, ; :` and `. ! ?` give pauses (`comma_gap`, `sentence_gap`, in PA phonemes); everything else is skipped. There is no abbreviation or
+acronym handling ("Dr." is a sentence end), no stress or intonation (monotone at the pitch you set; `@pitch` tokens between words
+are yours to add), and no homograph handling ("read", "lead"). A doubled consonant the rules produce is said once.
+
+**Cost:** 27 KB of flash on the Cortex-M33 with the default 5,000-word dictionary (about 2.5 KB of it code), no RAM of its own,
+and about 20 µs for a 22-word sentence on a PC. I have not timed it on the Pico; the buffer a caller needs is `SC02_TEXT_BUF` (640 bytes).
+
+## One decision you should make: `strict_ar`
+
+The reference model makes stops (B D P T K…) sound right by **raising A/R early**, before the stop ends, and **holding the host's
+writes** until it does. Its own notes say it is not established how the real chip could know the next phoneme that early: this is a
+modelled device, tuned by ear against the Blazie, Speak-Out and Accent firmwares.
+
+| `strict_ar` | A/R | Host sees | Sound |
+|---|---|---|---|
+| `false` (default) | early before a stop's release; writes made then are held to its end | not how a plain bus host would see a real chip | the reference's tuned stops |
+| `true` | only at the phoneme's end; writes land at once | register-faithful | stops lose the tuned release behaviour |
+
+The sequencer works either way. For a drop-in on a host that polls A/R, test with `true` first.
+
+## What was and wasn't tested
+
+**Against the reference (double precision), on a PC** — `tests/run.sh`: seeded random host sessions (~270 phonemes each × 12;
+modes 1, 2, 3; random tones, rates, pitches, amplitudes, stops, hard-G sequences, power cycles) are run on the reference, every
+register write is logged with its filter-clock tick, and replayed on this library at the same ticks.
+
+| | 22.05 kHz | strict | 44.1 kHz | 16 kHz |
+|---|---|---|---|---|
+| log-spectral distance, mean / 95th pct | 0.07 / 0.25 dB | 0.06 / 0.21 | 0.07 / 0.21 | 0.08 / 0.30 |
+| A/R rises on the same tick as the reference | 93.0% | 95.7% | 93.0% | 93.0% |
+| …one tick (≈56 µs) *earlier* | 6.5% | 4.3% | 6.5% | 6.5% |
+| …more than one tick earlier | 0.6% | 0 | 0.6% | 0.6% |
+| …later, or never | 0 | 0 | 0 | 0 |
+
+(3,210 phoneme rows per configuration; the A/R ticks don't depend on the audio rate, hence the identical columns.)
+
+I also compared the two chips' complete internal state at every write and looked at the first difference in 5 of the 12 sessions (2, 3, 5, 8, 9; 5 is the weakest): each was float precision or a timer tie, none a logic difference. I did not examine every difference in
+every session. What differs is noise-level: the pitch phase and glide counters drift ~1e-5 cycle / ~0.1 cent in float (the test
+**resyncs those two** at each write; otherwise sample-for-sample SNR over a long run says nothing), a formant counter wobbles by
+~1e-4 of a code, and when a timer boundary falls *exactly* on a tick the reference's accumulated double rounds one way while this
+library's exact cycle count rounds the other (the "one tick earlier" rows are consistent with that; I did not separately prove
+every one is a tie, and the 0.6% that are two or more ticks early are the least explained). Sample-for-sample SNR is 23–59 dB per session, dominated by those one-tick moves; the spectral distance is the
+audibility measure. **Nobody has listened to this library**: that includes me. The reference project's rule is that the
+ear is the final gate; a person should listen before trusting it.
+
+**Text layer:** `tests/text_test.c`. Every one of the 124,106 words of CMUdict (plus a few it lacks) is spoken by the C code and by an
+independent Python implementation (`tools/text_ref.py`, which reads the generated dictionary back with its own decoder, runs its own
+rule matcher, and applies the map in `tools/sc02_map.py`); the results are identical. The same test also covers the edge cases
+(numbers, symbols, pauses, apostrophes, long words, tiny buffers, the user hook, NULL config) and was run on a rules-only build, a build with
+overrides and a 20,000-word build. **What this proves is that the C code does what the tables and the reference say. It says nothing about whether the mapping to
+SC-02 phonemes sounds right: nobody has listened.**
+
+**Sequencer and API:** `tests/seq_test.c` — queue limits, text parsing and error reporting, the sequencer is bit-identical to a
+hand-written host loop, strict-mode A/R timing, resume after the idle rest.
+
+**Cortex-M33:** cross-compiled with Zig/clang for `cortex_m33+fp_armv8d16sp`, hard-float. The per-sample path contains no
+soft-float and no double-precision calls (one `cosf`); double math is confined to `sc02_init`, which builds the coefficient
+tables once. **Size: 17 KB flash, 6.8 KB shared RAM, 3 KB per voice; the text layer adds 27 KB of flash and no RAM** (its default dictionary is 16.4 KB of that). (Needs the FPU: a soft-float build would be much slower.) **Not run on a Pico 2 — no hardware here.**
+
+**Speed:** on an x86 server the float library renders **~130–220× real time** at 22.05 kHz (four test phrases). On the M33 I haven't measured; my
+estimate is **roughly 10–30% of one 150 MHz core at 22 kHz and the default tone, scaling with the filter clock**, so tones that
+set fc near 40 kHz (tone ≈ 0xF3) cost about twice what 0xE4 does, and tones near 0xFF (fc → 500 kHz) won't run in real time. Time it on
+the board. If it's too heavy, `-DSC02_OVERSAMPLE=2` halves the output filter's work at some cost in fidelity (untested for sound).
+
+## What isn't here
+
+- **Good text to speech.** The chip knows phonemes, never words, and `sc02_text` is a plain rule-and-dictionary converter
+  (see *Text to speech* for what it leaves out): expect the flat, robotic delivery these chips are known for, and some
+  mispronounced words. The reference project has no standalone text-to-phoneme to lift out (its text rules are the original
+  devices' firmware), so this layer is new, from public rules and a public dictionary.
+- **Whatever the reference lists as unmodelled:** the source of F4, the meaning of NAS/F2Q, ROM flag bits b03–b04, power-down
+  and reset details. They are inherited, not fixed.
+- **Hardware I/O:** no bus capture, A/R pin, DAC/PWM/I²S code.
+- **Real-chip validation of the prosody:** `@pitch` follows the chip's own steps (about a semitone near 100 Hz); intonation
+  contours are yours to write as rows. The demo phoneme strings (`examples/`) are mine and untuned.
+
+## Files
+
+```
+library.json                PlatformIO manifest          CMakeLists.txt   Pico SDK / CMake build (plus the desktop demos off the Pico)
+include/sc02.h              the chip                     src/sc02.c
+include/sc02_seq.h          the sequencer                src/sc02_seq.c
+include/sc02_text.h         English text -> phonemes     src/sc02_text.c
+src/sc02_tables.h           GENERATED: defaults, ROM, phoneme names -- python3 -I tools/gen_tables.py <ssi263-speech checkout> > src/sc02_tables.h
+src/sc02_text_tables.h      GENERATED: rules, dictionary, phoneme map -- python3 -I tools/gen_text_tables.py > src/sc02_text_tables.h
+
+examples/pico2_serial_say/  Pico 2 + PlatformIO: serial text in, PWM audio out
+examples/desktop/say_demo.c text -> WAV:      say_demo out.wav "Hello, this is a cloned Votrax." [pitch_hz] [rate] [out_rate] [strict] [dur]
+examples/desktop/wav_demo.c phonemes -> WAV:  wav_demo out.wav "@pitch=110 HF EH1 L OU PA" [out_rate] [strict]
+
+tools/gen_text_tables.py    regenerates src/sc02_text_tables.h      tools/sc02_map.py   English -> SC-02 phoneme table (the file to tune)
+tools/nrl_en_us.py          the NRL rules (public domain)            tools/nrl_ref.py, tools/text_ref.py   the Python reference
+tools/gen_tables.py         regenerates src/sc02_tables.h from the reference project
+
+tests/run.sh                builds and runs every test (REF=<ssi263-speech checkout> for the lockstep test)
+tests/seq_test.c            sequencer and API          tests/text_test.c   text layer
+tests/compare.c, ref_shim.c, sc02_shim.c               lockstep against the reference chip
+
+LICENSE  NOTICE  CMUDICT_LICENSE  MAME_LICENSE
+```
+
+To build the desktop demos without CMake:
+
+```
+cc -O2 -Iinclude -Isrc -o say_demo examples/desktop/say_demo.c src/sc02.c src/sc02_seq.c src/sc02_text.c -lm
+cc -O2 -Iinclude -Isrc -o wav_demo examples/desktop/wav_demo.c src/sc02.c src/sc02_seq.c -lm
+```
+
+## What changed from the reference, and nothing else
+
+Defaults frozen (the branches they switch off are gone); per-sample math in float with tables built once in double; the
+controller counts **XCK cycles** (a tick is exactly 2(256−tone) of them), which makes timers exact and independent of the clock
+frequency; the output FIR is streaming and symmetric; no `skip()`, no state dump. The reference stays the place to change
+how the chip sounds: regenerate `src/sc02_tables.h` and re-run `tests/run.sh` after.
+
+## Licence
+
+MIT, see `LICENSE`. Some of the contents come from elsewhere, under their own terms, and those notices have to stay with any copy:
+
+- the chip model is a port of [tgeczy/ssi263-speech](https://github.com/tgeczy/ssi263-speech) (MIT, Tamas Geczy): `LICENSE` carries its notice;
+- the text layer's dictionary comes from CMUdict (BSD-style, Carnegie Mellon University): `CMUDICT_LICENSE`;
+- the glottal wave in `src/sc02_tables.h` mixes in MAME's 9-value SC-01 wave (BSD-3-Clause, Olivier Galibert): `MAME_LICENSE`;
+- the NRL rules in `tools/nrl_en_us.py` are public domain;
+- `src/sc02_tables.h` also holds the SSI-263's 64-phoneme ROM, read from die photographs. No licence covers that table; see `NOTICE`.
+
+`NOTICE` has the details.
