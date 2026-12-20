@@ -78,8 +78,9 @@ Text format: whitespace- or comma-separated tokens. **Phonemes** are the data-bo
 F THV TH M N NG :A :OH :U :UH E2 LB`; `sc02_phoneme_name(i)` lists all 64). **Settings** apply to what follows:
 `@rate=0..15 @artic=0..7 @amp=0..15 @tone=0..255 @dur=0..3 @pitch=<Hz>` (also `@r1`, `@r2`). `@dur` is the DR bits: 0 is four frames,
 3 is one. `@semi=+3` moves the pitch in semitones from the last `@pitch` (`@semi=-2`, `@semi=0` back to it), so a later `@pitch`
-moves a whole tune; `@glide=0..7` sets how fast the chip slides to a new pitch (0 slowest, about 50 ms a semitone at rate 10;
-7 is eight times that). The chip's pitch register has a top bit that switches at once while the rest glides; it flips near 60 Hz,
+moves a whole tune; `@glide=0..7` sets how fast the chip slides to a new pitch (0 slowest, 7 eight times faster). The chip
+glides a fixed number of register counts per second, which is twice as many semitones at twice the pitch, so `@pitch` picks
+the glide field that keeps slides near 60 ms per 4 semitones at rate 10 (write `@glide` after it to choose your own). The chip's pitch register has a top bit that switches at once while the rest glides; it flips near 60 Hz,
 so `@pitch` picks a side (above, unless you ask for less than about 57 Hz) and `@semi` stays on it. Around 60 Hz a tune
 therefore can't go much lower than 61 Hz; below 57 Hz it can't go above 59 Hz. A phoneme can carry its own duration, written as in the data book: `HF.1 EH1.1 UH3.2 LF.0` (DR bits after the dot; it
 overrides `@dur` for that phoneme only). This is what the text layer produces. Rows (`sc02_row_t`, the five register values) give full control; `sc02_seq_push_row`.
@@ -93,7 +94,8 @@ if A/R latency matters. **Capturing the bus (PIO) and level-shifting a 5 V host 
 **A duller, period sound:** `sc02_set_lowpass(&chip, 3000.0f)` adds a lowpass filter after the model's output (cutoff in Hz,
 −6 dB there, 24 dB an octave above it; 0 turns it off, the default). The model is bright up to the output's limit. The real
 chips were heard through output filters and small speakers that took the top off. 2,500–4,000 Hz sounds like an arcade cabinet
-or toy. It costs two biquads per output sample.
+or toy. It costs two biquads per output sample. `sc02_set_bass(&chip, 12.0f)` is the opposite end: a boost in dB below about 300 Hz (0 off, at most 24),
+with the whole turned down by half as much so peaks don't grow, for a fuller voice than the chip ever had. One biquad.
 
 ## From Python, on a PC
 
@@ -196,7 +198,7 @@ so the tune rides on whatever `@pitch` you set. The rules are the classic ones o
 - **Endings:** `.` and the end of the text fall to the bottom of the range. `?` rises to the top, unless the sentence began with a
   question word ("Where are you going?" falls, as people say it). A word before `, ; :` rises a little ("red, green, and blue").
 
-The pitch moves start on the consonant before the stressed vowel, and the chip glides between them (`@glide`, set once). When
+The pitch moves start on the consonant before the stressed vowel, and the chip glides between them (at the speed `@pitch` chose). When
 the move has to happen inside a single vowel (the last word "home?"), its phoneme is split in two of the same total length. Timing
 is unchanged. It knows nothing of meaning, so it cannot stress the new or contrasting word as a person would. This needs the
 few bytes of `sc02_text_state_t` carried between tokens: `sc02_text_next_ex` (or `sc02_text_to_phonemes`, which keeps its own).
@@ -273,7 +275,7 @@ the board. If it's too heavy, `-DSC02_OVERSAMPLE=2` halves the output filter's w
   and reset details. They are inherited, not fixed.
 - **Hardware I/O:** no bus capture, A/R pin, DAC/PWM/I²S code.
 - **Real-chip validation of the prosody:** `@pitch` and `@semi` follow the chip's own steps (about a semitone near 100 Hz, two
-  near 200 Hz), so a small intonation range is coarse at high pitches. The text layer's phoneme choices follow the manufacturer's guide but have not been checked by ear here.
+  near 200 Hz, four near 400 Hz), so high voices get a coarse tune: small moves vanish and others overshoot. The text layer's phoneme choices follow the manufacturer's guide but have not been checked by ear here.
 
 ## Files
 

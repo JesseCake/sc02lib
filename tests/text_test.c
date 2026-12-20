@@ -135,7 +135,7 @@ int main(int argc, char **argv)
         const char *p; char b[SC02_TEXT_BUF]; int n;
         sc02_text_cfg_t c; sc02_text_cfg_init(&c);
         CHECK(c.intonation == 4, "on by default");
-        CHECK(!strncmp(say("Hello there.", &c), "@glide=5 ", 9) && !strstr(say("Hello there.", &c) + 1, "@glide"), "@glide once, first: '%s'", say("Hello there.", &c));
+        CHECK(!strncmp(say("Hello there.", &c), "@semi=", 6) && !strstr(say("Hello there.", &c), "@glide"), "starts with a pitch, no @glide: '%s'", say("Hello there.", &c));
         CHECK(!strcmp(last_semi(say("I am going home.", &c)), "-2"), "statement ends low: %s", last_semi(say("I am going home.", &c)));
         CHECK(!strcmp(last_semi(say("I am going home", &c)), "-2"), "end of text ends low");
         CHECK(!strcmp(last_semi(say("Are you going home?", &c)), "+4"), "yes/no question ends high: %s", last_semi(say("Are you going home?", &c)));
@@ -156,7 +156,7 @@ int main(int argc, char **argv)
         { sc02_text_state_t st = {0}, st2 = {0}; char tiny[8], big[SC02_TEXT_BUF];   /* a refused token leaves the state alone */
           p = "Hello."; n = sc02_text_next_ex(&p, tiny, sizeof tiny, &c, &st);
           CHECK(n == -1 && !memcmp(&st, &st2, sizeof st), "state untouched on overflow");
-          n = sc02_text_next_ex(&p, big, sizeof big, &c, &st); CHECK(n > 0 && !strncmp(big, "@glide=5 @semi", 14), "then speaks from the start: '%s'", big); }
+          n = sc02_text_next_ex(&p, big, sizeof big, &c, &st); CHECK(n > 0 && !strncmp(big, "@semi", 5), "then speaks from the start: '%s'", big); }
         { int worst = 0; char num[40];                               /* the longest token with intonation */
           for (int a = 1; a <= 9; a++) for (int t = 2; t <= 9; t++) for (int u = 1; u <= 9; u++) {
               sc02_text_state_t st = {0};

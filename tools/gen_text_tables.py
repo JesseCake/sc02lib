@@ -129,7 +129,6 @@ def main():
     w("#define SC02_N_FUNCTION_WORDS %d" % len(sc02_map.FUNCTION_WORDS))
     w("static const char *const sc02_wh_words[%d] = {%s};" % (len(sc02_map.WH_WORDS), ",".join('"%s"' % x for x in sc02_map.WH_WORDS)))
     w("#define SC02_N_WH_WORDS %d" % len(sc02_map.WH_WORDS))
-    w("#define SC02_INTONATION_GLIDE %d" % sc02_map.INTONATION_GLIDE)
     for k, c in enumerate(sc02_map.CONTEXTS): w("#define SC02_CTX_%s (1u << %d)" % (c.upper(), k))
     w("typedef struct { uint32_t mask; const char *s, *u; } sc02_map_entry_t;   /* used if all of mask's contexts hold */")
     ents, mstart = [], []

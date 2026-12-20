@@ -85,7 +85,12 @@ int main(void)
         CHECK(sc02_seq_say(&seq, "@semi=0") == 0);
         CHECK(fabsf(sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo) - 100.0f) < 3.0f);
         CHECK(sc02_seq_say(&seq, "@pitch=150 @semi=0") == 0);           /* a new @pitch moves the whole tune */
-        CHECK(fabsf(sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo) - 150.0f) < 5.0f && (seq.attrs.r1 & 7) == 5);
+        CHECK(fabsf(sc02_regs_pitch(&chip, seq.attrs.r1, seq.attrs.r2lo) - 150.0f) < 5.0f);
+        CHECK((seq.attrs.r1 & 7) == 3);                                  /* @pitch picks the glide: slower field, higher pitch */
+        CHECK(sc02_seq_say(&seq, "@pitch=400") == 0 && (seq.attrs.r1 & 7) == 0);
+        CHECK(sc02_seq_say(&seq, "@pitch=100") == 0 && (seq.attrs.r1 & 7) == 5);
+        CHECK(sc02_seq_say(&seq, "@pitch=50") == 0 && (seq.attrs.r1 & 7) == 6);
+        CHECK(sc02_seq_say(&seq, "@pitch=150 @glide=5 @semi=+2") == 0 && (seq.attrs.r1 & 7) == 5);   /* yours, after @pitch */
         CHECK(sc02_seq_say(&seq, "@semi=37") == -1);
         CHECK(sc02_seq_say(&seq, "@semi=+x") == -1);
         CHECK(sc02_seq_say(&seq, "@glide=8") == -1);
@@ -119,6 +124,25 @@ int main(void)
         CHECK(memcmp(a, d, sizeof a) == 0);
         fresh(&chip, &seq, 0); sc02_set_lowpass(&chip, 20000.0f);         /* above what 22 kHz output carries: off */
         sc02_seq_say(&seq, "S.0 S.0 E.0 S.0"); sc02_seq_render_f32(&seq, d, 8000);
+        CHECK(memcmp(a, d, sizeof a) == 0);
+    }
+
+    {   /* the bass boost: off by default, changes the sound when on, never above 24 dB, off again restores it exactly */
+        static float a[8000], b[8000], d[8000];
+        double lo_a = 0, lo_b = 0, sa = 0, sb = 0;
+        int i;
+        fresh(&chip, &seq, 0); sc02_seq_say(&seq, "@pitch=60 AH.0 AH.0 AH.0 AH.0"); sc02_seq_render_f32(&seq, a, 8000);
+        fresh(&chip, &seq, 0); sc02_set_bass(&chip, 12.0f); sc02_seq_say(&seq, "@pitch=60 AH.0 AH.0 AH.0 AH.0"); sc02_seq_render_f32(&seq, b, 8000);
+        for (i = 0; i < 8000; i++) { sa += a[i] * a[i]; sb += b[i] * b[i]; }
+        for (i = 64; i < 8000; i++) {                                    /* a crude lowpass: 64-sample moving sums */
+            double ma = 0, mb = 0; int k;
+            if (i % 64) continue;
+            for (k = 0; k < 64; k++) { ma += a[i - k]; mb += b[i - k]; }
+            lo_a += ma * ma; lo_b += mb * mb;
+        }
+        CHECK(lo_b / sb > 2.0 * lo_a / sa);                              /* more of it is low end */
+        fresh(&chip, &seq, 0); sc02_set_bass(&chip, 12.0f); sc02_set_bass(&chip, 0.0f);
+        sc02_seq_say(&seq, "@pitch=60 AH.0 AH.0 AH.0 AH.0"); sc02_seq_render_f32(&seq, d, 8000);
         CHECK(memcmp(a, d, sizeof a) == 0);
     }
 

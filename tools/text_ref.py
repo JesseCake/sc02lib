@@ -124,8 +124,7 @@ def speak(word, d, R=INTONATION):
     """a word on its own, as sc02_text_to_phonemes says it with word_gap 0"""
     ph = d[word] if word in d else rules_ph(word)
     if not R: return to_sc02(ph)
-    p = Pitch(); p.add("@glide=%d" % sc02_map.INTONATION_GLIDE)
-    return to_sc02(ph, plan=final_word_plan(R), out=p)
+    return to_sc02(ph, plan=final_word_plan(R))
 
 if __name__ == "__main__":
     import cmudict

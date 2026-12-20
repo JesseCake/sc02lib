@@ -130,7 +130,6 @@ FUNCTION_WORDS = sorted("""a about after all also am an and any are as at be bee
 had has have he her him his how i if in into is it its just me my no nor not of on or our out over she should so some than
 that the their them then there these they this those to up us very was we were what when where which while who whom whose
 why will with would you your""".split())
-INTONATION_GLIDE = 5      # @glide written once when intonation is on: how fast the chip slides between pitches (0..7)
 WH_WORDS = ["how", "what", "when", "where", "which", "who", "whom", "whose", "why"]
 
 # the NRL rules' own phoneme names -> ARPA
