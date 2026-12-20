@@ -90,9 +90,9 @@ int main(int argc, char **argv)
         CHECK(!strcmp(say("Votrax", &c), "V OU T R AE1 K S"), "user lookup: '%s'", say("Votrax", &c));
         CHECK(strcmp(say("votrax", &c0), "V OU T R AE1 K S") != 0, "without the hook the rules speak it");
         CHECK(!strcmp(say("hello", NULL), say("HELLO", NULL)), "case independent");
-        CHECK(!strcmp(say("full", &c0), "F OO LF"), "dark L: '%s'", say("full", &c0));
+        CHECK(!strcmp(say("full", &c0), "F.1 OO.1 LF.1"), "dark L: '%s'", say("full", &c0));
         c.user_lookup = NULL; c.dark_l = 0;
-        CHECK(!strcmp(say("full", &c), "F OO L"), "dark L off: '%s'", say("full", &c));
+        CHECK(!strcmp(say("full", &c), "F.1 OO.1 L.1"), "dark L off: '%s'", say("full", &c));
     }
 
     /* streaming and buffer limits */
@@ -109,6 +109,15 @@ int main(int argc, char **argv)
         /* the longest token fits SC02_TEXT_BUF */
         p = "999999999"; n = sc02_text_next(&p, b, sizeof b, NULL); CHECK(n > 0 && n < SC02_TEXT_BUF - 1, "longest number: %d chars", n);
         p = "888888888"; n = sc02_text_next(&p, b, sizeof b, NULL); CHECK(n > 0, "nine eights");
+        { int worst = 0; char num[40];                               /* the longest number token: 9 digits + 12 decimals */
+          for (int a = 1; a <= 9; a++) for (int t = 2; t <= 9; t++) for (int u = 1; u <= 9; u++) {
+              snprintf(num, sizeof num, "%d%d%d%d%d%d%d%d%d.777777777777", a, t, u, a, t, u, a, t, u);
+              p = num; n = sc02_text_next(&p, b, sizeof b, NULL); if (n < 0) { worst = -1; break; } if (n > worst) worst = n; }
+          CHECK(worst > 0 && worst < SC02_TEXT_BUF - 1, "longest number with decimals: %d chars", worst); }
+        p = "1.2345678901234567"; n = sc02_text_next(&p, b, sizeof b, NULL); CHECK(n > 0 && *p == 0, "decimals past 12 are skipped, all consumed");
+        { const char *q = "12345678901234567890123456789012345678901234567890"; int tokens = 0; long words = 0;   /* 50 digits */
+          while ((n = sc02_text_next(&q, b, sizeof b, NULL)) > 0) { tokens++; for (char *c = b; *c; c++) words += !strncmp(c, "PA", 2) && (c == b || c[-1] == ' '); }
+          CHECK(n == 0 && tokens == 5 && words == 50, "a 50-digit run: %d tokens, %ld digit words", tokens, words); }
     }
 
     printf(fails ? "text tests: %d FAILED\n" : "text tests: all passed\n", fails);

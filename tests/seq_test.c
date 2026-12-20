@@ -55,6 +55,23 @@ int main(void)
     CHECK(sc02_seq_say(&seq, "@bogus=1") == -1);
     CHECK(sc02_seq_say(&seq, "  \t\n,  ") == 0);
     CHECK(sc02_seq_say(&seq, "VERYLONGTOKENNAMEHERE") == -1);
+    /* per-phoneme duration: NAME.D sets DR for that phoneme only */
+    {
+        unsigned h, mask = SC02_SEQ_DEPTH - 1;
+        size_t before = sc02_seq_pending(&seq);
+        CHECK(sc02_seq_say(&seq, "@dur=2 E.0 EH1.3 :A.1 I") == 4);
+        CHECK(sc02_seq_pending(&seq) == before + 4);
+        h = (unsigned)(seq.tail - 4) & mask;
+        CHECK(seq.q[h].r[0] == ((0u << 6) | 1));                 /* E.0: DR 0 */
+        CHECK(seq.q[(h + 1) & mask].r[0] == ((3u << 6) | 11));   /* EH1.3 */
+        CHECK(seq.q[(h + 2) & mask].r[0] == ((1u << 6) | 58));   /* :A.1 */
+        CHECK(seq.q[(h + 3) & mask].r[0] == ((2u << 6) | 7));    /* I: back to @dur */
+        CHECK(seq.dur == 2);
+        CHECK(sc02_seq_say(&seq, "E.4") == -1);                  /* durations are 0..3 */
+        CHECK(sc02_seq_say(&seq, "E.") == -1);
+        CHECK(sc02_seq_say(&seq, "XX.1") == -1);
+        (void)h;
+    }
 
     /* say_ex: where it stopped, and why */
     fresh(&chip, &seq, 0);

@@ -75,7 +75,7 @@ void setup()
     cfg.out_rate_hz = RATE;
     sc02_init(&chip, &cfg);
     sc02_seq_init(&seq, &chip, 3, NULL);       /* mode 3, default voice */
-    sc02_seq_say(&seq, "@pitch=100 @rate=9");
+    sc02_seq_say(&seq, "@pitch=100 @rate=10");
 
     pwm.begin(RATE);
     start_speaking("Hello. Type something and I will say it.");

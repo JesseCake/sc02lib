@@ -11,7 +11,7 @@ CMUdict spelling with stress digits (e.g.  votrax  V OW1 T R AE2 K S ), '#' star
 """
 import argparse, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import nrl_ref, sc02_map
+import nrl_ref, sc02_map, text_ref
 
 WORD_RE = re.compile(r"^[a-z]+('[a-z]+)*$")
 ARPA_IDX = {n: i for i, n in enumerate(sc02_map.ARPA)}
@@ -24,6 +24,11 @@ def cmu_to_bytes(phones):
         if base == "AH" and st == "0": base = "AX"
         out.append((ARPA_IDX[base], 0 if st == "0" else 1))
     return out
+
+def cmu_primary(phones):
+    """like cmu_to_bytes, but only primary stress (1) counts as stressed: used to check the stress rule"""
+    return [(ARPA_IDX["AX" if (re.sub(r"\d", "", p) == "AH" and p.endswith("0")) else re.sub(r"\d", "", p)], 1 if p.endswith("1") else 0)
+            for p in phones]
 
 def wlev(ref, got):
     """Phoneme edit distance; swapping one vowel for another costs nothing when the dictionary's vowel is unstressed."""
@@ -38,6 +43,15 @@ def wlev(ref, got):
 
 def rules_phones(word):
     return [ARPA_IDX[sc02_map.NRL_TO_ARPA[x]] for x in nrl_ref.word_to_nrl(word)]
+
+def stress_wrong(ref, word):
+    """the rules say the right phonemes, but does the stress rule in sc02_map.py pick CMUdict's primary-stressed vowel?"""
+    ref_v = [s for i, s in ref if sc02_map.ARPA[i] in sc02_map.VOWELS]
+    got = text_ref.rules_ph(word)
+    got_v = [s for i, s in got if sc02_map.ARPA[i] in sc02_map.VOWELS]
+    if len(ref_v) < 2 or len(ref_v) != len(got_v):
+        return False
+    return got_v.index(1) != ref_v.index(1) if 1 in ref_v and 1 in got_v else False
 
 def encode(entries):
     """entries: sorted [(word, [(idx, stress)])] -> bytes (prefix, suffix length, suffix, phonemes; last phoneme has bit 7)."""
@@ -65,7 +79,7 @@ def main():
         cand = [w for w in top_n_list("en", max(80000, a.words * 4)) if WORD_RE.match(w) and w in cmu and len(w) <= 30][:a.words]
         for w in cand:
             ref = cmu_to_bytes(cmu[w][0])
-            if wlev(ref, rules_phones(w)) >= 1: chosen[w] = ref
+            if wlev(ref, rules_phones(w)) >= 1 or stress_wrong(cmu_primary(cmu[w][0]), w): chosen[w] = ref
     if a.overrides:
         for line in open(a.overrides):
             line = line.split("#")[0].split()
@@ -102,11 +116,26 @@ def main():
     for n in sc02_map.ARPA: w("#define SC02_ARPA_%s %d" % (n, ARPA_IDX[n]))
     w("static const char *const sc02_arpa_names[SC02_ARPA_COUNT] = {%s};" % ",".join('"%s"' % n for n in sc02_map.ARPA))
     w("static const uint8_t sc02_arpa_vowel[SC02_ARPA_COUNT] = {%s};" % ",".join("1" if n in sc02_map.VOWELS else "0" for n in sc02_map.ARPA))
-    w("static const char *const sc02_arpa_map[SC02_ARPA_COUNT][2] = {")
+    w("static const uint8_t sc02_arpa_voiceless[SC02_ARPA_COUNT] = {%s};" % ",".join("1" if n in sc02_map.VOICELESS else "0" for n in sc02_map.ARPA))
+    w("static const uint8_t sc02_arpa_front[SC02_ARPA_COUNT] = {%s};" % ",".join("1" if n in sc02_map.FRONT else "0" for n in sc02_map.ARPA))
+    for k, c in enumerate(sc02_map.CONTEXTS): w("#define SC02_CTX_%s (1u << %d)" % (c.upper(), k))
+    w("typedef struct { uint32_t mask; const char *s, *u; } sc02_map_entry_t;   /* used if all of mask's contexts hold */")
+    ents, mstart = [], []
     for n in sc02_map.ARPA:
-        s, u = sc02_map.MAP[n]
-        w('  {"%s","%s"},   /* %s */' % (s, u, n))
+        mstart.append(len(ents))
+        for ctx, st, un in sc02_map.MAP[n]: ents.append((sc02_map.context_mask(ctx), st, un, n, ctx))
+    mstart.append(len(ents))
+    w("static const sc02_map_entry_t sc02_map_entries[%d] = {" % len(ents))
+    for m, st, un, n, ctx in ents: w('  {0x%05x,"%s","%s"},   /* %s %s */' % (m, st, un, n, ctx))
     w("};")
+    w("static const uint8_t sc02_map_start[SC02_ARPA_COUNT + 1] = {%s};" % ",".join(map(str, mstart)))
+    w("static const char *const sc02_stress_suffix[%d] = {%s};" % (len(sc02_map.STRESS_SUFFIXES), ",".join('"%s"' % x for x, _ in sc02_map.STRESS_SUFFIXES)))
+    w("static const uint8_t sc02_stress_suffix_k[%d] = {%s};" % (len(sc02_map.STRESS_SUFFIXES), ",".join(str(k) for _, k in sc02_map.STRESS_SUFFIXES)))
+    w("static const char *const sc02_neutral_suffix[%d] = {%s};" % (len(sc02_map.NEUTRAL_SUFFIXES), ",".join('"%s"' % x for x in sc02_map.NEUTRAL_SUFFIXES)))
+    w("static const char *const sc02_unstressed_prefix[%d] = {%s};" % (len(sc02_map.UNSTRESSED_PREFIXES), ",".join('"%s"' % x for x in sc02_map.UNSTRESSED_PREFIXES)))
+    w("#define SC02_N_STRESS_SUFFIX %d" % len(sc02_map.STRESS_SUFFIXES))
+    w("#define SC02_N_NEUTRAL_SUFFIX %d" % len(sc02_map.NEUTRAL_SUFFIXES))
+    w("#define SC02_N_UNSTRESSED_PREFIX %d" % len(sc02_map.UNSTRESSED_PREFIXES))
     rules, start = [], [0] * 27
     for k, ch in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
         start[k] = len(rules)

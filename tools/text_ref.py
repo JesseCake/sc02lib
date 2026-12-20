@@ -26,24 +26,47 @@ def load_dict(header=os.path.join(HERE, "..", "src", "sc02_text_tables.h")):
 ARPA_IDX = {n: i for i, n in enumerate(sc02_map.ARPA)}
 
 def to_sc02(ph, dark_l=True):
-    """ph: [(arpa_idx, stress)] -> SC-02 phoneme string (same context rules as say_phones in sc02_text.c)"""
+    """ph: [(arpa_idx, stress)] -> SC-02 phoneme string: for each phoneme the first MAP entry whose context holds"""
+    names = [sc02_map.ARPA[idx] for idx, _ in ph]
     out = []
     for i, (idx, st) in enumerate(ph):
-        name = sc02_map.ARPA[idx]
-        s = sc02_map.MAP[name][0 if st else 1]
-        nxt_r = i + 1 < len(ph) and sc02_map.ARPA[ph[i + 1][0]] == "R"
-        prev_v = i > 0 and sc02_map.ARPA[ph[i - 1][0]] in sc02_map.VOWELS
-        next_v = i + 1 < len(ph) and sc02_map.ARPA[ph[i + 1][0]] in sc02_map.VOWELS
-        if name == "AO" and nxt_r: s = "O"
-        if dark_l and name == "L" and prev_v and not next_v: s = "LF"
-        out.append(s)
+        have = sc02_map.contexts_of(names, i, dark_l)
+        for ctx, s, u in sc02_map.MAP[names[i]]:
+            m = sc02_map.context_mask(ctx)
+            if have & m == m:
+                out.append(s if (st or names[i] not in sc02_map.VOWELS) else u)   # consonants: always the first string
+                break
     return " ".join(x for x in out if x)
 
+def stress_index(word, vowels):
+    """which of a rule-spelled word's vowels (ARPA names, in order) takes the stress: see STRESS_SUFFIXES in sc02_map.py"""
+    w = word.replace("'", "")
+    n = len(vowels)
+    full = [i for i, a in enumerate(vowels) if a != "AX"] or [0]
+    for suf, k in sc02_map.STRESS_SUFFIXES:
+        if w.endswith(suf) and n >= k:
+            return n - k
+    base = w
+    for suf in sc02_map.NEUTRAL_SUFFIXES:
+        if w.endswith(suf) and len(w) > len(suf) + 2:
+            base = w[:-len(suf)]
+            break
+    for p in sc02_map.UNSTRESSED_PREFIXES:
+        if base.startswith(p) and len(base) > len(p) + 2 and base[len(p)] not in "aeiouy" and n >= 2:
+            return full[1] if len(full) > 1 else full[0]
+    return full[0]
+
 def rules_ph(word):
-    out = []
-    for x in nrl_ref.word_to_nrl(word):
-        a = sc02_map.NRL_TO_ARPA[x]
-        out.append((ARPA_IDX[a], 1 if (a in sc02_map.VOWELS and a != "AX") else 0))
+    arpa = [sc02_map.NRL_TO_ARPA[x] for x in nrl_ref.word_to_nrl(word)]
+    vowels = [a for a in arpa if a in sc02_map.VOWELS]
+    k = stress_index(word, vowels) if vowels else -1
+    out, vi = [], 0
+    for a in arpa:
+        st = 0
+        if a in sc02_map.VOWELS:
+            st = 1 if vi == k else 0
+            vi += 1
+        out.append((ARPA_IDX[a], st))
     return out
 
 def speak(word, d):

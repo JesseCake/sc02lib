@@ -1,62 +1,170 @@
-"""ARPAbet -> SC-02 phoneme mapping.  THIS IS THE FILE TO TUNE BY EAR.
+"""ARPAbet -> SC-02 phoneme mapping.  THIS IS THE FILE TO TUNE BY EAR.  After editing, run gen_text_tables.py again.
 
-ARPA is the phoneme set the dictionary and the NRL rules speak (AX = unstressed schwa).  Each entry gives the SC-02 phoneme
-string for a STRESSED and an UNSTRESSED occurrence ("" would drop the phoneme).  Rule output has no stress marks, so every
-vowel from the rules counts as stressed except AX.  After editing, run gen_text_tables.py again.
+ARPA is the phoneme set the dictionary and the NRL rules speak (AX = unstressed schwa).
 
-The vowel choices come from the chip's own formant targets (F1/F2 in Hz at the default tone, read from its ROM):
-  E 308/1937  E1 418/1937  I 418/1665  A 449/1736  EH 531/1513  EH1 555/1590  AE 623/1590  AE1 665/1431
-  AH 665/1049  AH1 665/1156  AW 623/931  O 477/796  OU 418/796  OO 505/931  U 348/796  UH 505/1156  UH1 555/1049  ER 449/1156
-Diphthongs are two SC-02 phonemes (the formants glide between the two targets).  Nobody has listened to these choices yet.
+Each MAP entry is a list of (context, stressed, unstressed).  Only vowels carry stress: a consonant always uses its
+stressed (first) string, and its second string is ignored (keep it the same).  The first entry whose context matches is used; the last
+entry of each list must be "any".  stressed / unstressed are SC-02 phoneme strings in the sequencer's format, each
+phoneme with its duration as in the data book's notation: NAME.D, D = the DR bits, 0 = 4 frames (longest) .. 3 = 1 frame.
+At the default rate a frame is about 25 ms.  "" drops the phoneme.
+
+Contexts (join with "+" for "all of these"):
+  start           the first phoneme of the word           final           the last phoneme of the word
+  after_cons      the previous phoneme is a consonant     after_s         the previous phoneme is S
+  after_er        the previous phoneme is ER
+  before_vowel    the next phoneme is a vowel             before_voiceless  the next is P T K F TH S SH CH or HH
+  before_front    the next is IY IH EY EH AE or Y         before_s / _w / _l / _r / _er   the next is S / W / L / R / ER
+  before_coda_l   the next is an L that is not followed by a vowel ("mail", "smile")
+  before_coda_r   the next is an R that is not followed by a vowel ("fire", "four")
+  coda            not followed by a vowel (the next is a consonant, or the word ends)
+  dark            sc02_text_cfg_t.dark_l is set (the default)
+  any             always
+
+Where the choices come from: Silicon Systems' "User's Guide for Phonetic Programming Using the SSI 263A" (the diphthong
+chart, the multi-unit chart for CH and JH (its HF after stops is not used: see the consonants below), the allophone rules for L, R and Y, and the worked "Hello"), and the SSI 263A data sheet's
+phoneme chart (the example word for each phoneme, quoted in the comments below).  Diphthong durations follow the guide's
+advice: shorten the first and last sounds by one step and the middle ones by two.  Nobody has listened to these yet.
 """
 ARPA = ["AA", "AE", "AH", "AO", "AW", "AX", "AY", "B", "CH", "D", "DH", "EH", "ER", "EY", "F", "G", "HH", "IH", "IY", "JH",
         "K", "L", "M", "N", "NG", "OW", "OY", "P", "R", "S", "SH", "T", "TH", "UH", "UW", "V", "W", "Y", "Z", "ZH"]
 VOWELS = {"AA", "AE", "AH", "AO", "AW", "AX", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW"}
-MAP = {  # ARPA: (stressed, unstressed)
-    "AA": ("AH", "AH"),         # hot, father
-    "AE": ("AE", "AE"),         # cat
-    "AH": ("UH", "UH1"),        # but
-    "AO": ("AW", "AW"),         # law  (AO before R becomes O, see sc02_text.c)
-    "AW": ("AH1 OO", "AH1 OO"), # how
-    "AX": ("UH1", "UH1"),       # schwa, "about"
-    "AY": ("AH1 IE", "AH1 IE"), # my
-    "B": ("B", "B"),
-    "CH": ("T SCH", "T SCH"),
-    "D": ("D", "D"),
-    "DH": ("THV", "THV"),
-    "EH": ("EH", "EH1"),        # bed
-    "ER": ("ER", "ER"),         # bird
-    "EY": ("A AY", "A"),        # day
-    "F": ("F", "F"),
-    "G": ("KV HVC", "KV HVC"),  # the firmwares' hard G (see the reference project's hold_release)
-    "HH": ("HF", "HF"),
-    "IH": ("I", "I"),           # sit
-    "IY": ("E", "E1"),          # see
-    "JH": ("D J", "D J"),
-    "K": ("K", "K"),
-    "L": ("L", "L"),            # after a vowel and not before one: LF (dark L), see sc02_text.c
-    "M": ("M", "M"),
-    "N": ("N", "N"),
-    "NG": ("NG", "NG"),
-    "OW": ("OU", "OU"),         # go
-    "OY": ("O IE", "O IE"),     # boy
-    "P": ("P", "P"),
-    "R": ("R", "R"),
-    "S": ("S", "S"),
-    "SH": ("SCH", "SCH"),
-    "T": ("T", "T"),
-    "TH": ("TH", "TH"),
-    "UH": ("OO", "OO"),         # book
-    "UW": ("U", "U"),           # too
-    "V": ("V", "V"),
-    "W": ("W", "W"),
-    "Y": ("Y", "Y"),
-    "Z": ("Z", "Z"),
-    "ZH": ("J", "J"),
+VOICELESS = {"P", "T", "K", "F", "TH", "S", "SH", "CH", "HH"}
+FRONT = {"IY", "IH", "EY", "EH", "AE", "Y"}
+
+MAP = {
+    # ---- vowels.  Data book: E "meet", E1 "bent", I "six", A "made", AY "please", EH "nest", EH1 "belt", AE "dad",
+    # AH "got", AH1 "father", AW "office", O "store", OU "boat", OO "look", IU "you", U "tune", U1 "cartoon",
+    # UH "wonder", UH1 "love", UH2 "what", UH3 "nut", ER "bird", Y "before", YI "year", IE "any".
+    "IY": [("before_coda_l", "E.1 UH3.3", "E1.2 UH3.3"),          # feel: the guide glides into a dark L through UH3
+           ("final", "E.0", "Y.1"),                               # happy: the guide's Y "as the final sound in words ending with y"
+           ("any", "E.0", "E1.2")],                               # see
+    "IH": [("any", "I.1", "I.2")],                                # sit
+    "EY": [("before_coda_l", "A.2 IE.2 EH1.2 UH3.3", "A.2 IE.3 UH3.3"),   # mail, hale, avail
+           ("any", "A.1 AY.2 Y.1", "A.2 Y.3")],                   # rain, became, stay
+    "EH": [("before_l", "EH1.1 UH3.3", "EH1.2"),                  # belt, hello (the guide's "Hello": EH1 UH3 LF)
+           ("any", "EH.1", "EH1.2")],                             # bed
+    "AE": [("any", "AE.0", "AE.2")],                              # cat
+    "AA": [("before_coda_r", "AH.1", "AH.2"),                     # car (the R becomes ER)
+           ("any", "AH.0", "AH.2")],                              # hot, father
+    "AO": [("before_coda_r", "OU.2 O.1", "O.2"),                  # tore, four, floor (guide: OU O O)
+           ("any", "AW.0", "AW.2")],                              # law, office
+    "AH": [("any", "UH3.1", "UH3.2")],                            # but: UH3 is the data book's "nut"
+    "AX": [("any", "UH3.2", "UH3.2")],                            # schwa: the guide spells "nation" N A AY SH UH3 N
+    "ER": [("any", "ER.0", "ER.2")],                              # bird, motor (guide: M OU T ER)
+    "UH": [("any", "OO.1", "OO.2")],                              # book: OO is the data book's "look"
+    "UW": [("any", "IU.2 U.1 U.2", "IU.3 U.2")],                  # tune, spoon, do (guide: IU U U)
+    "OW": [("before_coda_r", "OU.2 O.1", "O.2"),                  # tore, four, floor
+           ("any", "O.2 OU.1 U.3", "OU.2 U.3")],                  # road, stone (guide: O U; its "Hello" ends O OU U)
+    "AY": [("before_coda_l", "AH1.2 EH1.2 IE.2 AW.3 UH3.3", "AH1.2 EH1.3 IE.3 UH3.3"),   # smile, style, while
+           ("before_coda_r", "AH1.1 EH1.2 IE.2 UH3.3", "AH1.2 EH1.3 IE.3"),             # fire, liar, inspire
+           ("before_er", "AH1.1 EH1.2 IE.2 UH3.3", "AH1.2 EH1.3 IE.3"),                 # the same, as CMUdict spells them (F AY ER)
+           ("before_voiceless", "UH3.2 AH1.1 Y.1", "UH3.2 AH1.2 Y.2"),                  # mice, right, sniper
+           ("any", "AH1.1 AE1.2 EH1.2 Y.1", "AH1.2 EH1.3 Y.2")],                        # time, rhyme, sky
+    "AW": [("before_voiceless", "UH3.2 AH1.1 O.3 U.2", "UH3.2 AH1.2 U.3"),             # house, about, ouch
+           ("any", "AH1.1 AW.2 O.3 U.2", "AH1.2 AW.3 U.3")],                            # loud, flower, hour
+    "OY": [("before_coda_l", "O.1 UH3.3 EH1.3 I.3 OO.2", "O.2 EH1.3 I.3 OO.3"),        # boil, spoil, doily
+           ("any", "O.1 UH1.3 AH1.3 I.2 IE.2", "O.2 AH1.3 IE.3")],                      # boy, noise, annoy
+
+    # ---- consonants.  The guide's multi-unit chart adds HF (the "h" hiss) after stops: T HF "top", P HF "pay", KV HF HFC "lake",
+    # KV HVC HF "good", K HF W "quest".  On this engine that is wrong: its stops already make their own burst, and the HF adds
+    # 15-30 ms of hiss louder than the burst, heard as "ch" ("tell" -> "chell").  Measured, then heard: the plain stops go from
+    # burst to vowel in about 16 ms, so they are used here, and G is the hard G the reference project tuned by ear (KV HVC).
+    "P": [("any", "P.2", "P.2")],
+    "T": [("any", "T.2", "T.2")],
+    "K": [("any", "K.2", "K.2")],                                 # K is the data book's "kit"
+    "B": [("any", "B.2", "B.2")],
+    "D": [("any", "D.2", "D.2")],
+    "G": [("any", "KV.2 HVC.3", "KV.2 HVC.3")],                   # good: the firmwares' hard G (the reference's hold_release)
+    "CH": [("any", "T.2 HFC.3 SCH.1", "T.2 HFC.3 SCH.1")],        # church
+    "JH": [("any", "D.2 J.1", "D.2 J.1")],                        # just
+    "F": [("any", "F.1", "F.1")],
+    "V": [("any", "V.1", "V.1")],
+    "TH": [("any", "TH.1", "TH.1")],
+    "DH": [("any", "THV.2", "THV.2")],                            # there
+    "S": [("any", "S.1", "S.1")],
+    "Z": [("any", "Z.1", "Z.1")],
+    "SH": [("any", "SCH.1", "SCH.1")],
+    "ZH": [("any", "J.1", "J.1")],                                # J is the data book's "measure"
+    "HH": [("any", "HF.1", "HF.1")],                              # the guide's "Hello" starts HF.1
+    "M": [("any", "M.1", "M.1")],
+    "N": [("any", "N.1", "N.1")],
+    "NG": [("any", "NG.1", "NG.1")],
+    "L": [("start", "L.1", "L.1"),                                # the guide: L begins words, LF is medial or final ("lull" = L UH LF)
+          ("after_cons+before_vowel", "L1.2", "L1.2"),            # play: L1 is the data book's "play"
+          ("dark", "LF.1", "LF.1"),                               # full, bell, hello
+          ("any", "L.1", "L.1")],                                 # dark_l off
+    "R": [("after_er", "", ""),                                   # an ER already says it
+          ("coda", "ER.1", "ER.1"),                               # car, four: the guide vowelises a medial or final R as ER
+          ("any", "R.2", "R.2")],                                 # red: R is the initial-position phoneme
+    "W": [("any", "W.2", "W.2")],
+    "Y": [("before_vowel", "YI.2", "YI.2"),                       # year, you: the guide's YI starts words with y
+          ("any", "Y.2", "Y.2")],
 }
+
+# ---- stress for words the rules spell (the dictionary carries CMUdict's own stress).  One vowel of a rule-spelled word is
+# stressed and the rest are not; it is picked by these, in order.  tools/gen_text_tables.py puts every common word they get
+# wrong into the dictionary, so a better rule here means a smaller dictionary, not a different result for those words.
+#   1. the word ends in one of STRESS_SUFFIXES: stress the vowel that many from the end (1 = the last vowel)
+#   2. else strip one NEUTRAL_SUFFIXES ending, and if what is left starts with one of UNSTRESSED_PREFIXES followed by a
+#      consonant, with at least two letters after it: stress the second full vowel
+#   3. else the first full vowel (AX never takes the stress)
+STRESS_SUFFIXES = [("ation", 2), ("ition", 2), ("ution", 2), ("tion", 2), ("sion", 2), ("cian", 2), ("tial", 2),
+                   ("cial", 2), ("ious", 2), ("eous", 2), ("ical", 3), ("ity", 3), ("ety", 3), ("ic", 2), ("ics", 2),
+                   ("graphy", 3), ("logy", 3), ("ology", 3), ("ometer", 3), ("ee", 1), ("eer", 1), ("ese", 1),
+                   ("ique", 1), ("ette", 1), ("oon", 1)]
+NEUTRAL_SUFFIXES = ["ing", "ed", "es", "s", "er", "ers", "ly", "ness", "ment", "ments", "ful", "less", "able", "ible",
+                    "ism", "ist", "ists"]
+UNSTRESSED_PREFIXES = ["be", "re", "de", "a", "con", "com", "ex", "pre", "pro", "dis", "per", "sup", "sur", "en", "em",
+                       "in", "im", "ad", "ob", "ac", "ap", "as", "at", "ef", "es"]
+
 # the NRL rules' own phoneme names -> ARPA
 NRL_TO_ARPA = {'p': 'P', 'b': 'B', 't': 'T', 'd': 'D', 'k': 'K', 'g': 'G', 'f': 'F', 'v': 'V', 'TH': 'TH', 'DH': 'DH', 's': 'S',
                'z': 'Z', 'SH': 'SH', 'ZH': 'ZH', 'h': 'HH', 'm': 'M', 'n': 'N', 'NG': 'NG', 'l': 'L', 'w': 'W', 'y': 'Y', 'r': 'R',
                'CH': 'CH', 'j': 'JH', 'WH': 'W', 'IY': 'IY', 'IH': 'IH', 'EY': 'EY', 'EH': 'EH', 'AE': 'AE', 'AA': 'AA', 'AO': 'AO',
                'OW': 'OW', 'UH': 'UH', 'UW': 'UW', 'ER': 'ER', 'AX': 'AX', 'AH': 'AH', 'AY': 'AY', 'AW': 'AW', 'OY': 'OY'}
+
+CONTEXTS = ["start", "final", "after_cons", "after_s", "after_er", "before_vowel", "before_voiceless", "before_front",
+            "before_s", "before_w", "before_l", "before_coda_l", "before_coda_r", "coda", "dark", "before_er", "before_r"]
+
+
+def context_mask(ctx):
+    """'after_cons+before_vowel' -> bit mask (bit i = CONTEXTS[i]); 'any' -> 0"""
+    if ctx == "any":
+        return 0
+    m = 0
+    for c in ctx.split("+"):
+        m |= 1 << CONTEXTS.index(c)
+    return m
+
+
+def contexts_of(arpa_seq, i, dark_l=True):
+    """the context bits that hold for phoneme i of a word given as a list of ARPA names"""
+    n, a = len(arpa_seq), arpa_seq
+    prv = a[i - 1] if i > 0 else None
+    nxt = a[i + 1] if i + 1 < n else None
+    nxt2 = a[i + 2] if i + 2 < n else None
+    coda_next = nxt2 is None or nxt2 not in VOWELS
+    bits = {
+        "start": i == 0, "final": i == n - 1,
+        "after_cons": prv is not None and prv not in VOWELS, "after_s": prv == "S", "after_er": prv == "ER",
+        "before_vowel": nxt in VOWELS, "before_voiceless": nxt in VOICELESS, "before_front": nxt in FRONT,
+        "before_s": nxt == "S", "before_w": nxt == "W", "before_l": nxt == "L",
+        "before_coda_l": nxt == "L" and coda_next, "before_coda_r": nxt == "R" and coda_next,
+        "coda": nxt is None or nxt not in VOWELS, "dark": bool(dark_l), "before_er": nxt == "ER", "before_r": nxt == "R",
+    }
+    return sum(1 << k for k, c in enumerate(CONTEXTS) if bits[c])
+
+
+_NAMES = {"PA", "E", "E1", "Y", "YI", "AY", "IE", "I", "A", "AI", "EH", "EH1", "AE", "AE1", "AH", "AH1", "AW", "O", "OU", "OO",
+          "IU", "IU1", "U", "U1", "UH", "UH1", "UH2", "UH3", "ER", "R", "R1", "R2", "L", "L1", "LF", "W", "B", "D", "KV", "P",
+          "T", "K", "HV", "HVC", "HF", "HFC", "HN", "Z", "S", "J", "SCH", "V", "F", "THV", "TH", "M", "N", "NG", ":A", ":OH",
+          ":U", ":UH", "E2", "LB"}
 assert len(ARPA) == 40 and set(MAP) == set(ARPA) and set(NRL_TO_ARPA.values()) <= set(ARPA)
+assert len(CONTEXTS) <= 32, "the C table stores contexts in a 32-bit mask"
+for _a, _entries in MAP.items():
+    assert _entries and _entries[-1][0] == "any", _a + ": the last entry must be 'any'"
+    for _ctx, _s, _u in _entries:
+        context_mask(_ctx)
+        for _tok in (_s + " " + _u).split():
+            _name, _, _d = _tok.rpartition(".")
+            assert _name in _NAMES and _d in ("0", "1", "2", "3"), "%s: bad token %r" % (_a, _tok)

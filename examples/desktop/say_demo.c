@@ -2,7 +2,8 @@
 
      say_demo out.wav "Hello, this is a cloned Votrax." [pitch_hz] [rate] [out_rate_hz] [strict 0|1] [dur 0..3]
 
-   Defaults: pitch 100 Hz, rate 9, dur 2.  dur 0 makes every phoneme (and pause) twice as long as dur 2: half speed.  It feeds the text one token at a time, as a UART handler would, and renders audio
+   Defaults: pitch 100 Hz, rate 10, dur 2.  rate sets the speed (0..15, higher is faster).  The text layer gives every phoneme
+   its own duration, so dur (0 longest .. 3) only sets the length of the pauses between words.  It feeds the text one token at a time, as a UART handler would, and renders audio
    whenever the sequencer's queue is full. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +45,7 @@ int main(int argc, char **argv)
     sc02_text_cfg_init(&tc);
     tc.user_lookup = votrax_hook;
 
-    snprintf(setting, sizeof setting, "@pitch=%d @rate=%d @dur=%d", argc > 3 ? atoi(argv[3]) : 100, argc > 4 ? atoi(argv[4]) : 9,
+    snprintf(setting, sizeof setting, "@pitch=%d @rate=%d @dur=%d", argc > 3 ? atoi(argv[3]) : 100, argc > 4 ? atoi(argv[4]) : 10,
              argc > 7 ? atoi(argv[7]) : 2);
     if (sc02_seq_say(&seq, setting) != 0) { fprintf(stderr, "bad pitch, rate or dur\n"); return 2; }
 
