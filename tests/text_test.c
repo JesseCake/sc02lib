@@ -168,7 +168,7 @@ int main(int argc, char **argv)
           CHECK(strstr(t, "R.2 I.1") != NULL, "plain: '%s'", t);
           strcpy(t, say("It is *really* good.", &c));
           CHECK(strstr(t, "@semi=+4 R.2 I.0") != NULL, "*emphasis*: a bigger accent, a longer stressed vowel: '%s'", t);
-          CHECK(strstr(t, "KV.2 HVC.3 OO.2 @semi=-2") != NULL && strstr(strstr(t, "LF.1"), "@semi=+") == NULL, "nothing raised after it: '%s'", t); }
+          CHECK(strstr(t, "K.3 HVC.2 OO.2 @semi=-2") != NULL && strstr(strstr(t, "LF.1"), "@semi=+") == NULL, "nothing raised after it: '%s'", t); }
         { char t[4096]; strcpy(t, say("Not *this* one. That one.", &c));
           CHECK(strstr(strstr(t, "PA PA PA PA"), "@semi=+") != NULL, "accents come back in the next sentence: '%s'", t); }
         CHECK(strstr(say("I said *not now*, later.", &c), "@semi=+5") != NULL, "an emphasised word before a comma rises high: '%s'", say("I said *not now*, later.", &c));

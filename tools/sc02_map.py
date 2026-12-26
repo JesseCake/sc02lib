@@ -69,12 +69,15 @@ MAP = {
     # KV HVC HF "good", K HF W "quest".  On this engine that is wrong: its stops already make their own burst, and the HF adds
     # 15-30 ms of hiss louder than the burst, heard as "ch" ("tell" -> "chell").  Measured, then heard: the plain stops go from
     # burst to vowel in about 16 ms, so they are used here, and G is the hard G the reference project tuned by ear (KV HVC).
+    # The engine's hard-G hold only engages when HVC lasts 2+ frames (after K or KV), so it is K.3 HVC.2 (1 + 2 frames):
+    # silence, then the voice snapping on with a little burst.  KV.2 HVC.3 left the hold off, and KV's own noise came before
+    # the gap; KV.3 HVC.2 sounds the same as K.3 HVC.2 mid-speech, but KV still hisses when it starts from silence.
     "P": [("any", "P.2", "P.2")],
     "T": [("any", "T.2", "T.2")],
     "K": [("any", "K.2", "K.2")],                                 # K is the data book's "kit"
     "B": [("any", "B.2", "B.2")],
     "D": [("any", "D.2", "D.2")],
-    "G": [("any", "KV.2 HVC.3", "KV.2 HVC.3")],                   # good: the firmwares' hard G (the reference's hold_release)
+    "G": [("any", "K.3 HVC.2", "K.3 HVC.2")],                     # good: the hard G (the engine's hold_release; see below)
     "CH": [("any", "T.2 HFC.3 SCH.1", "T.2 HFC.3 SCH.1")],        # church
     "JH": [("any", "D.2 J.1", "D.2 J.1")],                        # just
     "F": [("any", "F.1", "F.1")],

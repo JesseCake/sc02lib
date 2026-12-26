@@ -179,7 +179,8 @@ Programming Using the SSI 263A*:
 - **Consonants:** "church" is `T HFC SCH` and "just" `D J`, from the guide's multi-unit chart. The guide also adds `HF` (the "h"
   hiss) after stops (`T HF`, `P HF`, `KV HVC HF`). That is not used here: this engine's stops make their own burst, and the
   extra hiss turned "tell" into "chell". So P, T and K are the plain phonemes, and G is the reference project's hard G,
-  `KV HVC`.
+  spelled `K.3 HVC.2`: the engine only holds the gap and snaps the voice on when HVC lasts two frames or more (and KV in
+  place of K hisses when it starts from silence).
 - **L, R and Y:** the guide's allophone rules. L begins a word, and LF is used elsewhere (switchable with `cfg.dark_l`); L1 follows a
   consonant ("play"). R begins a syllable; after a vowel it is vowelised to `ER`. YI begins a syllable, and Y ends a word ("happy").
 - **Durations:** long vowels are stressed at DR 0 and short ones at DR 1, unstressed vowels get DR 2, and diphthongs follow the
