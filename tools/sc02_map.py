@@ -13,7 +13,7 @@ Contexts (join with "+" for "all of these"):
   after_cons      the previous phoneme is a consonant     after_s         the previous phoneme is S
   after_er        the previous phoneme is ER
   before_vowel    the next phoneme is a vowel             before_voiceless  the next is P T K F TH S SH CH or HH
-  before_front    the next is IY IH EY EH AE or Y         before_back     the next is AA AO OW OY or UH (they start with a low F2)
+  before_front    the next is IY IH EY EH AE or Y         before_round    the next is OW OY UH, or AO before a final R (they start with rounded lips)
   before_s / _w / _l / _r / _er   the next is S / W / L / R / ER
   before_coda_l   the next is an L that is not followed by a vowel ("mail", "smile")
   before_coda_r   the next is an R that is not followed by a vowel ("fire", "four")
@@ -31,29 +31,34 @@ ARPA = ["AA", "AE", "AH", "AO", "AW", "AX", "AY", "B", "CH", "D", "DH", "EH", "E
 VOWELS = {"AA", "AE", "AH", "AO", "AW", "AX", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW"}
 VOICELESS = {"P", "T", "K", "F", "TH", "S", "SH", "CH", "HH"}
 FRONT = {"IY", "IH", "EY", "EH", "AE", "Y"}
-BACK = {"AA", "AO", "OW", "OY", "UH"}                            # their first SC-02 vowel has F2 code 1-3
+ROUND = {"OW", "OY", "UH"}                                       # their first SC-02 vowel is rounded: F2 code 1-4, F1 5-8
 
 MAP = {
     # ---- vowels.  Data book: E "meet", E1 "bent", I "six", A "made", AY "please", EH "nest", EH1 "belt", AE "dad",
     # AH "got", AH1 "father", AW "office", O "store", OU "boat", OO "look", IU "you", U "tune", U1 "cartoon",
     # UH "wonder", UH1 "love", UH2 "what", UH3 "nut", ER "bird", Y "before", YI "year", IE "any".
+    # Stressed vowels are timed to Klatt's (1979) durations for a stressed vowel inside a sentence (his inherent duration
+    # shortened to 60% of its stretch above the minimum): IH ~97 ms, EH ~118, AE ~170, AA and AO ~184, UH ~120, AH ~108,
+    # ER ~140.  A chip phoneme lasts at most 100 ms (.0), so the longest are the same phoneme twice (AE.0 AE.2, 150 ms).
+    # As single phonemes they had been 55-75% of that ("help" and "bad" too quick), while the gliding vowels (time, rain,
+    # food), spelled with several phonemes, were already about right.
     "IY": [("before_coda_l", "E.1 UH3.3", "E1.2 UH3.3"),          # feel: the guide glides into a dark L through UH3
            ("final", "E.0", "Y.1"),                               # happy: the guide's Y "as the final sound in words ending with y"
            ("any", "E.0", "E1.2")],                               # see
-    "IH": [("any", "I.1", "I.2")],                                # sit
+    "IH": [("any", "I.0", "I.2")],                                # sit
     "EY": [("before_coda_l", "A.2 IE.2 EH1.2 UH3.3", "A.2 IE.3 UH3.3"),   # mail, hale, avail
            ("any", "A.1 AY.2 Y.1", "A.2 Y.3")],                   # rain, became, stay
-    "EH": [("before_l", "EH1.1 UH3.3", "EH1.2"),                  # belt, hello (the guide's "Hello": EH1 UH3 LF)
-           ("any", "EH.1", "EH1.2")],                             # bed
-    "AE": [("any", "AE.0", "AE.2")],                              # cat
-    "AA": [("before_coda_r", "AH.1", "AH.2"),                     # car (the R becomes ER)
-           ("any", "AH.0", "AH.2")],                              # hot, father
+    "EH": [("before_l", "EH1.0 UH3.3", "EH1.2"),                  # belt, help (the guide's "Hello": EH1 UH3 LF)
+           ("any", "EH.0", "EH1.2")],                             # bed
+    "AE": [("any", "AE.0 AE.2", "AE.2")],                         # cat
+    "AA": [("before_coda_r", "AH.0", "AH.2"),                     # car (the R becomes ER)
+           ("any", "AH.0 AH.2", "AH.2")],                         # hot, father
     "AO": [("before_coda_r", "OU.2 O.1", "O.2"),                  # tore, four, floor (guide: OU O O)
-           ("any", "AW.0", "AW.2")],                              # law, office
-    "AH": [("any", "UH3.1", "UH3.2")],                            # but: UH3 is the data book's "nut"
+           ("any", "AW.0 AW.2", "AW.2")],                         # law, office
+    "AH": [("any", "UH3.0", "UH3.2")],                            # but: UH3 is the data book's "nut"
     "AX": [("any", "UH3.2", "UH3.2")],                            # schwa: the guide spells "nation" N A AY SH UH3 N
-    "ER": [("any", "ER.0", "ER.2")],                              # bird, motor (guide: M OU T ER)
-    "UH": [("any", "OO.1", "OO.2")],                              # book: OO is the data book's "look"
+    "ER": [("any", "ER.0 ER.3", "ER.2")],                         # bird, motor (guide: M OU T ER)
+    "UH": [("any", "OO.0", "OO.2")],                              # book: OO is the data book's "look"
     "UW": [("any", "IU.2 U.1 U.2", "IU.3 U.2")],                  # tune, spoon, do (guide: IU U U)
     "OW": [("before_coda_r", "OU.2 O.1", "O.2"),                  # tore, four, floor
            ("any", "O.2 OU.1 U.3", "OU.2 U.3")],                  # road, stone (guide: O U; its "Hello" ends O OU U)
@@ -85,7 +90,7 @@ MAP = {
     # B.2 never closes: the engine shuts a stop's gate a frame in and opens it 1.25 frames before the end, which a 2-frame
     # B doesn't leave room for.  So it was 30 ms of low voiced murmur with no gap, which is what M is ("big" -> "mig").
     # HVC.2 shuts the gate (HVC is a closure that doesn't release), then B.3 is the release: a gap, then the voice.
-    "D": [("any", "D.2", "D.2")],
+    "D": [("any", "HVC.2 D.3", "HVC.2 D.3")],                     # day: as B (D.2 is too short to close: it sounded like N)
     "G": [("any", "K.2 KV.3", "K.2 KV.3")],                       # good: K's burst, then KV's voiced onset (see above)
     "CH": [("any", "T.2 HFC.3 SCH.1", "T.2 HFC.3 SCH.1")],        # church
     "JH": [("any", "D.2 J.1", "D.2 J.1")],                        # just
@@ -97,11 +102,16 @@ MAP = {
     "Z": [("any", "Z.1", "Z.1")],
     "SH": [("any", "SCH.1", "SCH.1")],
     "ZH": [("any", "J.1", "J.1")],                                # J is the data book's "measure"
-    "HH": [("before_back", "HF.3 F.2", "HF.3 F.2"),               # home, hot, hood: see below
+    "HH": [("before_round", "HF.3 F.2", "HF.3 F.2"),              # home, hood, horse: see below
            ("any", "HF.1", "HF.1")],                              # the guide's "Hello" starts HF.1
     # Every SC-02 H (HF HFC HV HVC HN) has the same tract, F2 code 9, an "eh" shape.  A real h takes the next vowel's shape;
     # before a back vowel (F2 1-3) the chip's H made the vowel glide in from "eh" ("home" -> "he-ome").  F has the same
     # noise routing as HF with F2 at 3, so HF.3 F.2 is a short h, then a rounded breath, and the vowel starts on its shape.
+    # Only before a rounded vowel: F's F1 is 2 (lips nearly closed), and before an open vowel (hot, hall: F1 13-15) F1 then
+    # sweeps up through the first 35 ms of the vowel, which is a "w" ("h-wot").
+    # Those keep HF.1, and the vowel glides in from "eh" over ~40 ms ("he-ot").  Shaping the tract first with a silent
+    # vowel doesn't work: an amplitude change slides over a whole phoneme, so an amp-0 vowel fades out audibly and the H
+    # after it fades in ("h-h"), and no silent phoneme but PA (a neutral tract) exists.
     "M": [("any", "M.1", "M.1")],
     "N": [("any", "N.1", "N.1")],
     "NG": [("any", "NG.1", "NG.1")],
@@ -157,7 +167,7 @@ NRL_TO_ARPA = {'p': 'P', 'b': 'B', 't': 'T', 'd': 'D', 'k': 'K', 'g': 'G', 'f': 
 
 CONTEXTS = ["start", "final", "after_cons", "after_s", "after_er", "before_vowel", "before_voiceless", "before_front",
             "before_s", "before_w", "before_l", "before_coda_l", "before_coda_r", "coda", "dark", "before_er", "before_r",
-            "before_back"]
+            "before_round"]
 
 
 def context_mask(ctx):
@@ -184,7 +194,7 @@ def contexts_of(arpa_seq, i, dark_l=True):
         "before_s": nxt == "S", "before_w": nxt == "W", "before_l": nxt == "L",
         "before_coda_l": nxt == "L" and coda_next, "before_coda_r": nxt == "R" and coda_next,
         "coda": nxt is None or nxt not in VOWELS, "dark": bool(dark_l), "before_er": nxt == "ER", "before_r": nxt == "R",
-        "before_back": nxt in BACK,
+        "before_round": nxt in ROUND or (nxt == "AO" and nxt2 == "R" and (i + 3 >= n or a[i + 3] not in VOWELS)),
     }
     return sum(1 << k for k, c in enumerate(CONTEXTS) if bits[c])
 

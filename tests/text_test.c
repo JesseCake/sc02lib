@@ -100,9 +100,9 @@ int main(int argc, char **argv)
         CHECK(!strcmp(say("Votrax", &c), "V OU T R AE1 K S"), "user lookup: '%s'", say("Votrax", &c));
         CHECK(strcmp(say("votrax", &c0), "V OU T R AE1 K S") != 0, "without the hook the rules speak it");
         CHECK(!strcmp(say("hello", NULL), say("HELLO", NULL)), "case independent");
-        CHECK(!strcmp(say("full", &cflat), "F.1 OO.1 LF.1"), "dark L: '%s'", say("full", &cflat));
+        CHECK(!strcmp(say("full", &cflat), "F.1 OO.0 LF.1"), "dark L: '%s'", say("full", &cflat));
         c.user_lookup = NULL; c.dark_l = 0;
-        CHECK(!strcmp(say("full", &c), "F.1 OO.1 L.1"), "dark L off: '%s'", say("full", &c));
+        CHECK(!strcmp(say("full", &c), "F.1 OO.0 L.1"), "dark L off: '%s'", say("full", &c));
     }
 
     /* streaming and buffer limits */
@@ -165,10 +165,10 @@ int main(int argc, char **argv)
           CHECK(worst > 0 && worst < SC02_TEXT_BUF - 1, "longest number with decimals and intonation: %d chars", worst); }
         /* markup */
         { char t[4096]; strcpy(t, say("It is really good.", &c));
-          CHECK(strstr(t, "R.2 I.1") != NULL, "plain: '%s'", t);
+          CHECK(strstr(t, "R.2 I.0 @semi") != NULL, "plain: '%s'", t);
           strcpy(t, say("It is *really* good.", &c));
-          CHECK(strstr(t, "@semi=+4 R.2 I.0") != NULL, "*emphasis*: a bigger accent, a longer stressed vowel: '%s'", t);
-          CHECK(strstr(t, "K.2 KV.3 OO.2 @semi=-2") != NULL && strstr(strstr(t, "LF.1"), "@semi=+") == NULL, "nothing raised after it: '%s'", t); }
+          CHECK(strstr(t, "@semi=+4 R.2 I.0 I.3") != NULL, "*emphasis*: a bigger accent, a longer stressed vowel: '%s'", t);
+          CHECK(strstr(t, "K.2 KV.3 OO.1 @semi=-2 OO.1") != NULL && strstr(strstr(t, "LF.1"), "@semi=+") == NULL, "nothing raised after it: '%s'", t); }
         { char t[4096]; strcpy(t, say("Not *this* one. That one.", &c));
           CHECK(strstr(strstr(t, "PA PA PA PA"), "@semi=+") != NULL, "accents come back in the next sentence: '%s'", t); }
         CHECK(strstr(say("I said *not now*, later.", &c), "@semi=+5") != NULL, "an emphasised word before a comma rises high: '%s'", say("I said *not now*, later.", &c));

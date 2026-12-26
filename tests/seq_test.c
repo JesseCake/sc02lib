@@ -146,6 +146,27 @@ int main(void)
         CHECK(memcmp(a, d, sizeof a) == 0);
     }
 
+    {   /* a cold start begins in the first phoneme's shape: not from the power-up zeros, which glided up through R's
+           colouring ("I" heard as "rye").  The first 15 ms of a cold AH1 has its energy where the settled vowel does. */
+        static float a[1400];
+        sc02_config_t c11 = {11025, 0, false, 0};
+        double lo_first = 0, lo_settled = 0, t1 = 0, t2 = 0;
+        int k, i;
+        sc02_init(&chip, &c11);
+        sc02_seq_init(&seq, &chip, 3, NULL);
+        sc02_seq_say(&seq, "AH1.0 AH1.0");
+        sc02_seq_render_f32(&seq, a, 1400);
+        for (k = 1; k < 165 / 2; k++) {
+            double r1 = 0, i1 = 0, r2 = 0, i2 = 0, w = 2 * 3.14159265358979 * k / 165;
+            for (i = 0; i < 165; i++) {
+                r1 += a[i] * cos(w * i); i1 -= a[i] * sin(w * i);
+                r2 += a[1100 + i] * cos(w * i); i2 -= a[1100 + i] * sin(w * i);
+            }
+            t1 += r1 * r1 + i1 * i1; t2 += r2 * r2 + i2 * i2;
+            if (k * 11025.0 / 165 < 500) { lo_first += r1 * r1 + i1 * i1; lo_settled += r2 * r2 + i2 * i2; }
+        }
+        CHECK(lo_first / t1 < 0.2 && lo_settled / t2 < 0.2);         /* without set_tract: 0.58 at first */
+    }
     {   /* decimals in @pitch and @semi */
         fresh(&chip, &seq, 0);
         CHECK(sc02_seq_say(&seq, "@pitch=41.2") == 0 && fabsf(seq.base_hz - 41.2f) < 0.001f);

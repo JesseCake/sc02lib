@@ -30,13 +30,18 @@ def load_dict(header=os.path.join(HERE, "..", "src", "sc02_text_tables.h")):
 ARPA_IDX = {n: i for i, n in enumerate(sc02_map.ARPA)}
 
 def split_map(s, target, emit):
-    """one map string with the pitch moved to target partway through (see say_split in sc02_text.c)"""
+    """one map string with the pitch moved to target partway through, said longer (see say_split in sc02_text.c)"""
     toks = s.split()
     if len(toks) > 1: emit(toks[0]); emit(("semi", target)); emit(" ".join(toks[1:])); return
     if len(s) > 2 and s[-2] == "." and s[-1] in "012":
-        a, b = {"0": "22", "1": "23", "2": "33"}[s[-1]]
+        a, b = {"0": "11", "1": "12", "2": "22"}[s[-1]]
         emit(s[:-1] + a); emit(("semi", target)); emit(s[:-1] + b); return
     emit(s); emit(("semi", target))
+
+def lengthen(s):
+    """every duration one step longer, X.0 staying, and a lone X.0 followed by X.3 (see lengthen in sc02_text.c)"""
+    if " " not in s and s.endswith(".0"): return s + " " + s[:-1] + "3"
+    return " ".join(t[:-1] + str(int(t[-1]) - 1) if len(t) > 2 and t[-2] == "." and t[-1] in "123" else t for t in s.split())
 
 def to_sc02(ph, dark_l=True, plan=None, flat=False, out=None):
     """ph: [(arpa_idx, stress)] -> SC-02 phoneme string: for each phoneme the first MAP entry whose context holds.
@@ -67,6 +72,7 @@ def to_sc02(ph, dark_l=True, plan=None, flat=False, out=None):
             m = sc02_map.context_mask(ctx)
             if have & m == m:
                 s = s if (st or names[i] not in sc02_map.VOWELS) else u   # consonants: always the first string
+                if plan and plan["fin"] and i == sv and (i != split or " " in s): s = lengthen(s)   # the end of a sentence
                 if i == split: split_map(s, split_to, out.add)
                 else: out.add(s)
                 break

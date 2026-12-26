@@ -3,3 +3,31 @@
 # word up with  python3 -c "import cmudict; print(cmudict.dict()['word'])".  gen_text_tables.py reads this file by default;
 # --overrides adds your own file after it (its entries win).
 jesse  JH EH1 S IY0
+# "nyew", not "noo" (CMUdict's second spelling of "new"):
+new  N Y UW1
+news  N Y UW1 Z
+knew  N Y UW1
+newer  N Y UW1 ER0
+newest  N Y UW1 AH0 S T
+newly  N Y UW1 L IY0
+renew  R IH0 N Y UW1
+renewed  R IH0 N Y UW1 D
+newspaper  N Y UW1 Z P EY2 P ER0
+anew  AH0 N Y UW1
+# the same "y" after T and D: "dyue", "tyune", "styudent"
+due  D Y UW1
+dues  D Y UW1 Z
+duty  D Y UW1 T IY0
+duties  D Y UW1 T IY0 Z
+tune  T Y UW1 N
+tunes  T Y UW1 N Z
+tuned  T Y UW1 N D
+student  S T Y UW1 D AH0 N T
+students  S T Y UW1 D AH0 N T S
+studio  S T Y UW1 D IY0 OW2
+studios  S T Y UW1 D IY0 OW2 Z
+tuesday  T Y UW1 Z D IY0
+duke  D Y UW1 K
+produce  P R AH0 D Y UW1 S
+reduce  R AH0 D Y UW1 S
+introduce  IH2 N T R AH0 D Y UW1 S

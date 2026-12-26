@@ -47,6 +47,11 @@ you push starts at the next render instead of when the current one ends (with no
 playing now and to the rows still queued, not only to phonemes pushed later. It is for knobs that should be felt mid-word.
 Call it from the thread that renders.
 
+When the sequencer powers the chip up, it first puts the vocal tract straight into the first phoneme's shape
+(`sc02_set_tract()`). The model powers up with every formant at zero, and a first vowel used to glide up from there for
+about 65 ms through a low F3, which is R's colouring: "I" at the start of a line sounded like "rye". Driving the chip
+yourself, call `sc02_set_tract(chip, phoneme)` after powering it on to get the same start.
+
 **On the Pico:** call `sc02_seq_render_i16` from whatever refills your audio buffer (a DMA-fed PWM or I²S double
 buffer, or a loop on the second core), and convert the int16 samples to your output format (PWM duty = `(s >> 6) + 512`,
 say). Feed text from the main loop, a UART handler or another core; the queue is safe for **one producer and one
@@ -149,11 +154,11 @@ now changes how a word sounds.
 | `--words` | dictionary entries | dictionary bytes | rules alone right (the commonest N words) |
 |---|---|---|---|
 | 0 | 0 | 0 | — |
-| 1,000 | 274 | 2.9 KB | 77% |
-| 2,000 | 611 | 6.8 KB | 74% |
-| **5,000 (default)** | **1,817** | **21.0 KB** | 70% |
-| 10,000 | 4,030 | 46.8 KB | 67% |
-| 20,000 | 8,797 | 102.8 KB | 64% |
+| 1,000 | 300 | 3.2 KB | 77% |
+| 2,000 | 637 | 7.1 KB | 74% |
+| **5,000 (default)** | **1,839** | **21.2 KB** | 70% |
+| 10,000 | 4,048 | 47.0 KB | 67% |
+| 20,000 | 8,814 | 103.0 KB | 64% |
 
 ("Right" means the same phonemes as CMUdict, counting a different unstressed vowel as right; the last column is the share of those commonest words whose phonemes need no dictionary entry, before the stress entries are added. It measures the pronunciation, not how it sounds on the chip.) Regenerate with a different size or your own words:
 
@@ -212,6 +217,8 @@ so the tune rides on whatever `@pitch` you set. The rules are the classic ones o
   `FUNCTION_WORDS` list) stay low. In a sentence ending `!` the accents are twice as high.
 - **Endings:** `.` and the end of the text fall to the bottom of the range. `?` rises to the top, unless the sentence began with a
   question word ("Where are you going?" falls, as people say it). A word before `, ; :` rises a little ("red, green, and blue").
+  That last word is also said a little slower, its stressed vowel a step longer, as speech slows at the end of a phrase
+  (the "me" of "please help me"). With intonation off (0) the timing is left alone.
 
 The pitch moves start on the consonant before the stressed vowel, and the chip glides between them (at the speed `@pitch` chose). When
 the move has to happen inside a single vowel (the last word "home?"), its phoneme is split in two of the same total length. Timing
