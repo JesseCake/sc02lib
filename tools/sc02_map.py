@@ -13,7 +13,8 @@ Contexts (join with "+" for "all of these"):
   after_cons      the previous phoneme is a consonant     after_s         the previous phoneme is S
   after_er        the previous phoneme is ER
   before_vowel    the next phoneme is a vowel             before_voiceless  the next is P T K F TH S SH CH or HH
-  before_front    the next is IY IH EY EH AE or Y         before_s / _w / _l / _r / _er   the next is S / W / L / R / ER
+  before_front    the next is IY IH EY EH AE or Y         before_back     the next is AA AO OW OY or UH (they start with a low F2)
+  before_s / _w / _l / _r / _er   the next is S / W / L / R / ER
   before_coda_l   the next is an L that is not followed by a vowel ("mail", "smile")
   before_coda_r   the next is an R that is not followed by a vowel ("fire", "four")
   coda            not followed by a vowel (the next is a consonant, or the word ends)
@@ -30,6 +31,7 @@ ARPA = ["AA", "AE", "AH", "AO", "AW", "AX", "AY", "B", "CH", "D", "DH", "EH", "E
 VOWELS = {"AA", "AE", "AH", "AO", "AW", "AX", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW"}
 VOICELESS = {"P", "T", "K", "F", "TH", "S", "SH", "CH", "HH"}
 FRONT = {"IY", "IH", "EY", "EH", "AE", "Y"}
+BACK = {"AA", "AO", "OW", "OY", "UH"}                            # their first SC-02 vowel has F2 code 1-3
 
 MAP = {
     # ---- vowels.  Data book: E "meet", E1 "bent", I "six", A "made", AY "please", EH "nest", EH1 "belt", AE "dad",
@@ -68,16 +70,23 @@ MAP = {
     # ---- consonants.  The guide's multi-unit chart adds HF (the "h" hiss) after stops: T HF "top", P HF "pay", KV HF HFC "lake",
     # KV HVC HF "good", K HF W "quest".  On this engine that is wrong: its stops already make their own burst, and the HF adds
     # 15-30 ms of hiss louder than the burst, heard as "ch" ("tell" -> "chell").  Measured, then heard: the plain stops go from
-    # burst to vowel in about 16 ms, so they are used here, and G is the hard G the reference project tuned by ear (KV HVC).
-    # The engine's hard-G hold only engages when HVC lasts 2+ frames (after K or KV), so it is K.3 HVC.2 (1 + 2 frames):
-    # silence, then the voice snapping on with a little burst.  KV.2 HVC.3 left the hold off, and KV's own noise came before
-    # the gap; KV.3 HVC.2 sounds the same as K.3 HVC.2 mid-speech, but KV still hisses when it starts from silence.
+    # burst to vowel in about 16 ms, so they are used here.
+    # T is the exception: its own burst is weak (10 ms, 21 dB under the vowel; K's is 13 under), so it gets one frame of TH:
+    # 20 ms of hiss centred near 4.2 kHz, a T's breath.  HF's hiss is centred near 2.3 kHz, where SCH is: that was the "ch".
+    # After S it stays plain, as English T is there ("stop").
+    # G is K.2 KV.3: K's burst (~16 ms of hiss above 1.5 kHz), then KV's voiced, velar-coloured onset (~25 ms), then the
+    # vowel.  Sharp, if a little like "could"; clear in a sentence.  Tried and dropped: KV.2 HVC.3 (KV's sound came before
+    # the gap, the release was soft) and K.3 HVC.2 (the engine's hard-G hold: silence then a bare vowel, heard as "h-ood").
     "P": [("any", "P.2", "P.2")],
-    "T": [("any", "T.2", "T.2")],
+    "T": [("after_s", "T.2", "T.2"),                              # stop, last: no breath after S
+          ("any", "T.2 TH.3", "T.2 TH.3")],                       # tommy, tell, cat
     "K": [("any", "K.2", "K.2")],                                 # K is the data book's "kit"
-    "B": [("any", "B.2", "B.2")],
+    "B": [("any", "HVC.2 B.3", "HVC.2 B.3")],                     # big: see below
+    # B.2 never closes: the engine shuts a stop's gate a frame in and opens it 1.25 frames before the end, which a 2-frame
+    # B doesn't leave room for.  So it was 30 ms of low voiced murmur with no gap, which is what M is ("big" -> "mig").
+    # HVC.2 shuts the gate (HVC is a closure that doesn't release), then B.3 is the release: a gap, then the voice.
     "D": [("any", "D.2", "D.2")],
-    "G": [("any", "K.3 HVC.2", "K.3 HVC.2")],                     # good: the hard G (the engine's hold_release; see below)
+    "G": [("any", "K.2 KV.3", "K.2 KV.3")],                       # good: K's burst, then KV's voiced onset (see above)
     "CH": [("any", "T.2 HFC.3 SCH.1", "T.2 HFC.3 SCH.1")],        # church
     "JH": [("any", "D.2 J.1", "D.2 J.1")],                        # just
     "F": [("any", "F.1", "F.1")],
@@ -88,7 +97,11 @@ MAP = {
     "Z": [("any", "Z.1", "Z.1")],
     "SH": [("any", "SCH.1", "SCH.1")],
     "ZH": [("any", "J.1", "J.1")],                                # J is the data book's "measure"
-    "HH": [("any", "HF.1", "HF.1")],                              # the guide's "Hello" starts HF.1
+    "HH": [("before_back", "HF.3 F.2", "HF.3 F.2"),               # home, hot, hood: see below
+           ("any", "HF.1", "HF.1")],                              # the guide's "Hello" starts HF.1
+    # Every SC-02 H (HF HFC HV HVC HN) has the same tract, F2 code 9, an "eh" shape.  A real h takes the next vowel's shape;
+    # before a back vowel (F2 1-3) the chip's H made the vowel glide in from "eh" ("home" -> "he-ome").  F has the same
+    # noise routing as HF with F2 at 3, so HF.3 F.2 is a short h, then a rounded breath, and the vowel starts on its shape.
     "M": [("any", "M.1", "M.1")],
     "N": [("any", "N.1", "N.1")],
     "NG": [("any", "NG.1", "NG.1")],
@@ -99,7 +112,8 @@ MAP = {
     "R": [("after_er", "", ""),                                   # an ER already says it
           ("coda", "ER.1", "ER.1"),                               # car, four: the guide vowelises a medial or final R as ER
           ("any", "R.2", "R.2")],                                 # red: R is the initial-position phoneme
-    "W": [("any", "W.2", "W.2")],
+    "W": [("any", "W.1", "W.1")],                                 # white: W.2 spent its 50 ms gliding to W's low F2 and
+                                                                  # only reached it at the end, heard as R ("right")
     "Y": [("before_vowel", "YI.2", "YI.2"),                       # year, you: the guide's YI starts words with y
           ("any", "Y.2", "Y.2")],
 }
@@ -142,7 +156,8 @@ NRL_TO_ARPA = {'p': 'P', 'b': 'B', 't': 'T', 'd': 'D', 'k': 'K', 'g': 'G', 'f': 
                'OW': 'OW', 'UH': 'UH', 'UW': 'UW', 'ER': 'ER', 'AX': 'AX', 'AH': 'AH', 'AY': 'AY', 'AW': 'AW', 'OY': 'OY'}
 
 CONTEXTS = ["start", "final", "after_cons", "after_s", "after_er", "before_vowel", "before_voiceless", "before_front",
-            "before_s", "before_w", "before_l", "before_coda_l", "before_coda_r", "coda", "dark", "before_er", "before_r"]
+            "before_s", "before_w", "before_l", "before_coda_l", "before_coda_r", "coda", "dark", "before_er", "before_r",
+            "before_back"]
 
 
 def context_mask(ctx):
@@ -169,6 +184,7 @@ def contexts_of(arpa_seq, i, dark_l=True):
         "before_s": nxt == "S", "before_w": nxt == "W", "before_l": nxt == "L",
         "before_coda_l": nxt == "L" and coda_next, "before_coda_r": nxt == "R" and coda_next,
         "coda": nxt is None or nxt not in VOWELS, "dark": bool(dark_l), "before_er": nxt == "ER", "before_r": nxt == "R",
+        "before_back": nxt in BACK,
     }
     return sum(1 << k for k, c in enumerate(CONTEXTS) if bits[c])
 

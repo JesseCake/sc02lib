@@ -287,6 +287,8 @@ Rules = {
         ( " :",          "I",            "%",            "AY"    ),
         ( Anything,      "I",            "%",            "IY"    ),
         ( Anything,      "IE",           Anything,       "IY"    ),
+        ( Anything,      "I",            "REC",          "IH"    ),     # sc02 addition: direct, director (as before)
+        ( Anything,      "IRE",          "^",            "AY ER" ),     # sc02 addition: wireless, fireworks, tired, required
         ( Anything,      "I",            "^+:#",         "IH"    ),
         ( Anything,      "IR",           "#",            "AY r"   ),
         ( Anything,      "IZ",           "%",            "AY z"   ),

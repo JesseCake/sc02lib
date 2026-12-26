@@ -140,7 +140,7 @@ while (sc02_text_next_ex(&p, tok, sizeof tok, &tc, &st) > 0) {  /* one word, num
 `examples/desktop/say_demo.c` is this loop as a program (build it as shown under *Files*): `say_demo out.wav "Hello, this is a cloned Votrax." 80 8` (pitch 80 Hz, rate 8; the default rate is 10, higher is faster).
 
 **How a word is spoken:** your own hook first (`user_lookup`, below), then the exception dictionary, then the NRL letter-to-sound rules.
-The rules (346 of them, from the 1976 Naval Research Laboratory report) say any string of letters, so nothing is ever
+The rules (348 of them, from the 1976 Naval Research Laboratory report) say any string of letters, so nothing is ever
 unpronounceable; they get about 70% of the 5,000 commonest words right by that measure, and fewer of the rarer ones. The dictionary
 holds only the words the rules get wrong, taken from CMUdict in order of how common they are, so a little data goes a long way.
 It also holds the words whose phonemes the rules get right but whose stress the stress rule (below) gets wrong, because stress
@@ -149,11 +149,11 @@ now changes how a word sounds.
 | `--words` | dictionary entries | dictionary bytes | rules alone right (the commonest N words) |
 |---|---|---|---|
 | 0 | 0 | 0 | — |
-| 1,000 | 273 | 2.9 KB | 77% |
-| 2,000 | 612 | 6.8 KB | 74% |
-| **5,000 (default)** | **1,825** | **21.1 KB** | 70% |
-| 10,000 | 4,044 | 46.9 KB | 67% |
-| 20,000 | 8,813 | 103.0 KB | 64% |
+| 1,000 | 274 | 2.9 KB | 77% |
+| 2,000 | 611 | 6.8 KB | 74% |
+| **5,000 (default)** | **1,817** | **21.0 KB** | 70% |
+| 10,000 | 4,030 | 46.8 KB | 67% |
+| 20,000 | 8,797 | 102.8 KB | 64% |
 
 ("Right" means the same phonemes as CMUdict, counting a different unstressed vowel as right; the last column is the share of those commonest words whose phonemes need no dictionary entry, before the stress entries are added. It measures the pronunciation, not how it sounds on the chip.) Regenerate with a different size or your own words:
 
@@ -178,11 +178,15 @@ Programming Using the SSI 263A*:
   `O UH1 AH1 I IE`, "tune" `IU U U`, with their forms before L and R ("mail", "smile", "fire", "boil").
 - **Consonants:** "church" is `T HFC SCH` and "just" `D J`, from the guide's multi-unit chart. The guide also adds `HF` (the "h"
   hiss) after stops (`T HF`, `P HF`, `KV HVC HF`). That is not used here: this engine's stops make their own burst, and the
-  extra hiss turned "tell" into "chell". So P, T and K are the plain phonemes, and G is the reference project's hard G,
-  spelled `K.3 HVC.2`: the engine only holds the gap and snaps the voice on when HVC lasts two frames or more (and KV in
-  place of K hisses when it starts from silence).
+  extra hiss turned "tell" into "chell". So P and K are the plain phonemes. B is `HVC.2 B.3`: a plain `B.2` is too short for the engine to
+  close it, so it had no silent gap before the voice and sounded like M ("big" as "mig"); HVC closes it first. T's own burst is weak, so it gets one short frame of TH, whose hiss sits high
+  like a real T's breath (HF's sits where "ch" does); after S it stays plain, as in "stop". G is `K.2 KV.3`: K's sharp burst, then KV's voiced
+  onset. It leans a little towards "could", but the burst keeps it clear. The reference project's hard G (`KV HVC`, which
+  holds a silent gap and snaps the voice on) has no burst, and "good" came out as "h-ood".
 - **L, R and Y:** the guide's allophone rules. L begins a word, and LF is used elsewhere (switchable with `cfg.dark_l`); L1 follows a
-  consonant ("play"). R begins a syllable; after a vowel it is vowelised to `ER`. YI begins a syllable, and Y ends a word ("happy").
+  consonant ("play"). R begins a syllable; after a vowel it is vowelised to `ER`. YI begins a syllable, and Y ends a word ("happy"). W is
+  `W.1`, a frame longer than most consonants: the chip glides into W's low second resonance, and at `W.2` it only got there
+  as the next vowel began, so "white" sounded like "right".
 - **Durations:** long vowels are stressed at DR 0 and short ones at DR 1, unstressed vowels get DR 2, and diphthongs follow the
   guide's advice: shorten the first and last sounds by one step and the middle ones by two.
 
